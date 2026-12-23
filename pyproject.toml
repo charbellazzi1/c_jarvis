@@ -136,6 +136,17 @@ voice = [
     "sounddevice>=0.5",  # play_wav / record_until_silence in speech/voice_io.py
     "numpy>=1.24",
 ]
+# Light voice stack on onnxruntime, no PyTorch: wake word (`jarvis chat --wake`)
+# and Kokoro voices via kokoro-onnx (speech.tts_backend = "kokoro_onnx").
+# openwakeword's tflite-runtime dependency is dropped under [tool.uv].
+voice-lite = [
+    "openwakeword>=0.6",
+    "onnxruntime>=1.16",
+    "kokoro-onnx>=0.4",
+    "soundfile>=0.12",
+    "sounddevice>=0.5",
+    "numpy>=1.24",
+]
 # Apple Foundation Models (on-device AFM 3). Needs an Apple Silicon Mac on
 # macOS 26+ with Apple Intelligence enabled. The SDK compiles Swift bindings
 # at install time, so a full Xcode is required -- Command Line Tools alone
@@ -259,6 +270,11 @@ git_describe_command = [
 # hard-fail the build. Mirror the runtime sentinel in src/openjarvis/__init__.py.
 # Such builds can inject the real version via SETUPTOOLS_SCM_PRETEND_VERSION.
 fallback_version = "0.0.0+unknown"
+
+[tool.uv]
+# openwakeword requires tflite-runtime on Linux, which has no wheels past
+# Python 3.11. OpenJarvis only uses its ONNX backend, so drop the dependency.
+override-dependencies = ["tflite-runtime; sys_platform == 'never'"]
 
 [tool.uv.sources]
 openjarvis-rust = { path = "rust/crates/openjarvis-python" }

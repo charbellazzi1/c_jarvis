@@ -18,7 +18,13 @@ from openjarvis.agents._stubs import (
     BaseAgent,
     ToolUsingAgent,
 )
-from openjarvis.cli._voice_chat import VOICE_EXIT, VoiceSession, record_voice, speak
+from openjarvis.cli._voice_chat import (
+    VOICE_EXIT,
+    VoiceSession,
+    read_wake_input,
+    record_voice,
+    speak,
+)
 from openjarvis.cli.chat_cmd import _read_input, chat
 from openjarvis.core.config import JarvisConfig
 from openjarvis.core.events import Event, EventBus, EventType
@@ -160,6 +166,54 @@ class TestReadInput:
 
 
 class TestVoiceInput:
+    def test_wake_word_gates_recording(self) -> None:
+        session = VoiceSession(JarvisConfig())
+        detector = MagicMock()
+        with (
+            patch(
+                "openjarvis.speech.voice_io.load_wake_detector",
+                return_value=detector,
+            ) as load,
+            patch("openjarvis.speech.voice_io.wait_for_wake_word") as wait,
+            patch(
+                "openjarvis.cli._voice_chat.record_voice",
+                return_value="send me an email",
+            ) as record,
+        ):
+            assert read_wake_input(MagicMock(), session) == "send me an email"
+            assert read_wake_input(MagicMock(), session) == "send me an email"
+
+        load.assert_called_once_with("hey_jarvis")  # loaded once per session
+        wait.assert_called_with(detector, threshold=0.5)
+        assert record.call_count == 2
+
+    def test_missing_wake_model_ends_voice_session(self) -> None:
+        console = MagicMock()
+        with (
+            patch(
+                "openjarvis.speech.voice_io.load_wake_detector",
+                side_effect=RuntimeError("openwakeword is required"),
+            ),
+            patch("openjarvis.cli._voice_chat.record_voice") as record,
+        ):
+            result = read_wake_input(console, VoiceSession(JarvisConfig()))
+
+        assert result is VOICE_EXIT
+        record.assert_not_called()
+        assert "openwakeword is required" in str(console.print.call_args)
+
+    def test_ctrl_c_while_waiting_for_wake_word_exits(self) -> None:
+        with (
+            patch("openjarvis.speech.voice_io.load_wake_detector"),
+            patch(
+                "openjarvis.speech.voice_io.wait_for_wake_word",
+                side_effect=KeyboardInterrupt,
+            ),
+        ):
+            result = read_wake_input(MagicMock(), VoiceSession(JarvisConfig()))
+
+        assert result is VOICE_EXIT
+
     def test_unavailable_stt_is_detected_before_recording(self) -> None:
         console = MagicMock()
         with (

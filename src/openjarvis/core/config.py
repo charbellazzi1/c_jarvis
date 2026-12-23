@@ -1633,9 +1633,15 @@ class SpeechConfig:
     # back to a different backend that backend's own default voice is used.
     # Kokoro IDs: bm_george / bm_lewis (British male), bf_emma / bf_isabella
     # (British female), af_* / am_* (American).
-    tts_backend: str = "kokoro"  # "kokoro", "openai_tts", "cartesia", "elevenlabs"
+    # "kokoro", "kokoro_onnx" (same voices, no PyTorch), "openai_tts",
+    # "cartesia", "elevenlabs"
+    tts_backend: str = "kokoro"
     voice_id: str = "bm_george"
     voice_speed: float = 1.0
+    # Wake word for ``jarvis chat --wake`` (openWakeWord): a pretrained model
+    # name such as "hey_jarvis", or a path to a custom .onnx model.
+    wake_model: str = "hey_jarvis"
+    wake_threshold: float = 0.5  # 0-1; raise if it triggers by accident
 
 
 @dataclass(slots=True)

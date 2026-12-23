@@ -23,7 +23,7 @@ _MIN_SPEECH_CHUNK_CHARS = 20
 
 # Only local backends are warmed up with a real synthesis: for API backends
 # it would be a billed request the user never asked for.
-_LOCAL_TTS_BACKENDS = frozenset({"kokoro"})
+_LOCAL_TTS_BACKENDS = frozenset({"kokoro", "kokoro_onnx"})
 
 # Backend selection is shared with the API server and lives in
 # openjarvis.speech._tts_discovery. Importing that at module level would pull
@@ -63,6 +63,7 @@ class VoiceSession:
         self._tts_attempted: set[str] = set()
         self._voice_prefs: tuple[str, str, float] | None = None
         self._voice_warned: set[str] = set()
+        self._wake_detector: Any = None
         # Held while a backend is resolved or warmed up, so a turn that starts
         # mid warm-up waits for the loaded model instead of loading a second copy.
         self._stt_lock = threading.RLock()
@@ -197,6 +198,23 @@ class VoiceSession:
         """Forget a backend that failed synthesis and allow the next fallback."""
         self._tts_backend = None
 
+    def _speech_config(self) -> Any:
+        from openjarvis.core.config import load_config
+
+        config = self._config if self._config is not None else load_config()
+        return config.speech
+
+    def get_wake_detector(self) -> Any:
+        """Load the configured openWakeWord model once per session."""
+        if self._wake_detector is None:
+            from openjarvis.speech.voice_io import load_wake_detector
+
+            self._wake_detector = load_wake_detector(self._speech_config().wake_model)
+        return self._wake_detector
+
+    def get_wake_threshold(self) -> float:
+        return float(self._speech_config().wake_threshold)
+
 
 def read_voice_input(console: Any, session: VoiceSession) -> Optional[str] | object:
     """Accept a typed command/message, or record after an empty submission."""
@@ -206,6 +224,27 @@ def read_voice_input(console: Any, session: VoiceSession) -> Optional[str] | obj
         return VOICE_EXIT
     typed = typed.strip()
     return typed if typed else record_voice(console, session)
+
+
+def read_wake_input(console: Any, session: VoiceSession) -> Optional[str] | object:
+    """Wait hands-free for the wake word, then record and transcribe the request."""
+    from openjarvis.speech.voice_io import wait_for_wake_word
+
+    try:
+        detector = session.get_wake_detector()
+    except Exception as exc:
+        console.print(f"[red]Wake word unavailable: {_terminal_safe_text(exc)}[/red]")
+        return VOICE_EXIT
+
+    console.print("[dim cyan]Waiting for wake word… (Ctrl-C to quit)[/dim cyan]")
+    try:
+        wait_for_wake_word(detector, threshold=session.get_wake_threshold())
+    except KeyboardInterrupt:
+        return VOICE_EXIT
+    except Exception as exc:
+        console.print(f"[red]Mic error: {_terminal_safe_text(exc)}[/red]")
+        return VOICE_EXIT
+    return record_voice(console, session)
 
 
 def record_voice(

@@ -9,7 +9,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from openjarvis.speech.voice_io import play_audio_file, record_until_silence
+from openjarvis.speech.voice_io import (
+    play_audio_file,
+    record_until_silence,
+    wait_for_wake_word,
+)
 
 
 class _FakeStream:
@@ -103,3 +107,30 @@ def test_play_audio_file_stops_on_failure_or_interrupt(monkeypatch, failure):
     with pytest.raises(type(failure)):
         play_audio_file("digest.wav")
     device.stop.assert_called_once()
+
+
+def test_wait_for_wake_word_returns_on_first_frame_over_threshold(monkeypatch):
+    frame = bytes(1280 * 2)
+    stream = _FakeStream([frame] * 10)
+    monkeypatch.setitem(
+        sys.modules,
+        "sounddevice",
+        SimpleNamespace(RawInputStream=lambda **kwargs: stream),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "numpy",
+        SimpleNamespace(frombuffer=lambda data, dtype: data, int16="int16"),
+    )
+    detector = Mock()
+    detector.predict.side_effect = [
+        {"hey_jarvis": 0.1},
+        {"hey_jarvis": 0.49},
+        {"hey_jarvis": 0.5},
+    ]
+
+    wait_for_wake_word(detector, threshold=0.5)
+
+    # Stale audio from the previous turn is cleared before listening.
+    detector.reset.assert_called_once()
+    assert stream.reads == 3

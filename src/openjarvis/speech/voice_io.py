@@ -81,6 +81,62 @@ def record_until_silence(
     return _frames_to_wav(frames, sample_rate)
 
 
+_WAKE_CHUNK = 1280  # openWakeWord scores 80 ms frames of 16 kHz audio
+
+
+def load_wake_detector(model: str) -> object:
+    """Load an openWakeWord detector for a pretrained name or a local .onnx path."""
+    try:
+        from openwakeword.model import Model
+        from openwakeword.utils import download_models
+    except ImportError:
+        raise RuntimeError(
+            "openwakeword is required for wake-word mode. "
+            "Install with: uv sync --extra voice-lite"
+        )
+
+    path = Path(model).expanduser()
+    if path.is_file():
+        model = str(path)
+    # Fetches the shared feature models plus the named pretrained model, once;
+    # files already on disk are skipped. An empty list would download every
+    # official model, so a custom path is passed too: it matches none of them.
+    download_models(model_names=[model])
+    return Model(wakeword_models=[model], inference_framework="onnx")
+
+
+def wait_for_wake_word(
+    detector: object,
+    *,
+    threshold: float = 0.5,
+    sample_rate: int = _SAMPLE_RATE,
+) -> None:
+    """Block until ``detector`` scores a mic frame at or above ``threshold``."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+    except ImportError:
+        raise RuntimeError(
+            "sounddevice and numpy are required for wake-word mode. "
+            "Install with: uv sync --extra voice-lite"
+        )
+
+    # Drop audio buffered from the previous wake, or the tail of the last
+    # "jarvis" would retrigger immediately.
+    detector.reset()
+    with sd.RawInputStream(
+        samplerate=sample_rate,
+        channels=_CHANNELS,
+        dtype="int16",
+        blocksize=_WAKE_CHUNK,
+    ) as stream:
+        while True:
+            raw, _ = stream.read(_WAKE_CHUNK)
+            scores = detector.predict(np.frombuffer(bytes(raw), dtype=np.int16))
+            if max(scores.values(), default=0.0) >= threshold:
+                return
+
+
 def _frames_to_wav(frames: list[bytes], sample_rate: int) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
