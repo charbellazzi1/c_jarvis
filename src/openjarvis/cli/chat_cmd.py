@@ -360,9 +360,10 @@ def chat(
     # Keep voice state outside the core chat path so picker/runtime changes can
     # be layered independently. Loaded speech models live for this session.
     voice_session = VoiceSession(config) if voice_mode else None
-    if voice_session is not None and sys.stdin.isatty():
+    if voice_session is not None and (wake_mode or sys.stdin.isatty()):
         # Overlap model loading with the user's first utterance instead of
-        # paying for it inside the first turn.
+        # paying for it inside the first turn. Wake mode never reads stdin, and
+        # loading after the wake word would drop the start of the request.
         voice_session.warm_up()
 
     # Print banner

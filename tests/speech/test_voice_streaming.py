@@ -72,6 +72,19 @@ def test_split_merges_short_fragments_into_the_next_sentence():
     ]
 
 
+def test_split_cuts_only_the_first_chunk_at_a_clause_break():
+    text = (
+        "Hello there, I'm OpenJarvis, your assistant. "
+        "I can send email, read files, and more."
+    )
+
+    assert _split_for_speech(text) == [
+        "Hello there, I'm OpenJarvis,",
+        "your assistant.",
+        "I can send email, read files, and more.",
+    ]
+
+
 def test_split_keeps_text_without_sentence_breaks_whole():
     assert _split_for_speech("First reply") == ["First reply"]
     assert _split_for_speech("") == [""]

@@ -19,6 +19,10 @@ VOICE_EXIT = object()
 # shorter than this are merged into the next one ("Sim, senhor." alone would
 # add a pause for little gain).
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?…])\s+")
+# Synthesis time grows with chunk length and later chunks are synthesized
+# while earlier ones play, so only the first chunk delays the first sound:
+# it is also cut at a clause break.
+_CLAUSE_BREAK = re.compile(r"(?<=[,;:])\s+")
 _MIN_SPEECH_CHUNK_CHARS = 20
 
 # Only local backends are warmed up with a real synthesis: for API backends
@@ -345,6 +349,10 @@ def _split_for_speech(text: str) -> list[str]:
             pending = ""
     if pending:
         chunks.append(pending)
+    if chunks:
+        clause = _CLAUSE_BREAK.search(chunks[0], _MIN_SPEECH_CHUNK_CHARS)
+        if clause and chunks[0][clause.end() :].strip():
+            chunks[0:1] = [chunks[0][: clause.start()], chunks[0][clause.end() :]]
     return chunks or [text]
 
 

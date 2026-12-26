@@ -118,6 +118,25 @@ class TestChatCommand:
         assert "Model:" in result.output
         record_voice.assert_not_called()
 
+    def test_wake_mode_warms_up_models_without_a_tty(self) -> None:
+        # Loading Whisper after the wake word dropped the start of the request.
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        config = JarvisConfig()
+        config.intelligence.default_model = "test-model"
+
+        with (
+            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
+            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
+            patch("openjarvis.intelligence.register_builtin_models"),
+            patch.object(VoiceSession, "warm_up") as warm_up,
+            patch("openjarvis.cli.chat_cmd.read_wake_input", return_value=VOICE_EXIT),
+        ):
+            result = CliRunner().invoke(chat, ["--wake", "--model", "test-model"])
+
+        assert result.exit_code == 0
+        warm_up.assert_called_once()
+
     def test_voice_mode_ctrl_c_during_recording_exits_cleanly(self) -> None:
         engine = MagicMock()
         engine.engine_id = "mock"
