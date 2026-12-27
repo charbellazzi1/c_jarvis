@@ -1626,6 +1626,9 @@ class SpeechConfig:
     backend: str = "auto"  # "auto", "faster-whisper", "openai", "deepgram"
     model: str = "base"  # Whisper model size: tiny, base, small, medium, large-v3
     language: str = ""  # Empty = auto-detect
+    # Voice chat: a sentence naming words you often say, so a small model
+    # mishears them less. Used only by backends that support hotwords.
+    hotwords: str = ""
     device: str = "auto"  # "auto", "cpu", "cuda"
     compute_type: str = "float16"  # "float16", "int8", "float32"
     # Text-to-speech. ``voice_id`` is interpreted by ``tts_backend`` only --
@@ -1642,6 +1645,9 @@ class SpeechConfig:
     # name such as "hey_jarvis", or a path to a custom .onnx model.
     wake_model: str = "hey_jarvis"
     wake_threshold: float = 0.5  # 0-1; raise if it triggers by accident
+    # In wake mode, saying the wake word while a reply plays cuts it off and
+    # starts listening. Turn off if the reply's own voice triggers it.
+    barge_in: bool = True
 
 
 @dataclass(slots=True)

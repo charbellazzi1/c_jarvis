@@ -20,6 +20,7 @@ class _Speech:
     tts_backend: str = "kokoro"
     voice_id: str = "pm_alex"
     voice_speed: float = 0.9
+    wake_threshold: float = 0.5
 
 
 @dataclass
@@ -83,6 +84,49 @@ def test_split_cuts_only_the_first_chunk_at_a_clause_break():
         "your assistant.",
         "I can send email, read files, and more.",
     ]
+
+
+def test_wake_word_during_a_reply_stops_it(monkeypatch):
+    backend = _Backend()
+    played: list[bytes] = []
+    session = _session(monkeypatch, backend)
+    session._wake_detector = object()  # wake mode: detector already loaded
+    stopped = []
+    playing = threading.Event()  # the first chunk has started
+    stop_done = threading.Event()  # the listener has stopped playback
+
+    def hear_during_first_chunk(detector, threshold, stop):
+        return playing.wait(1)
+
+    def play(audio, **kwargs):
+        playing.set()
+        stop_done.wait(1)  # "playback" lasts until the wake word cuts it off
+        played.append(audio)
+
+    def stop_playback():
+        stopped.append(True)
+        stop_done.set()
+
+    monkeypatch.setattr(
+        "openjarvis.speech.voice_io.wait_for_wake_word", hear_during_first_chunk
+    )
+    monkeypatch.setattr("openjarvis.speech.voice_io.stop_playback", stop_playback)
+    monkeypatch.setattr("openjarvis.speech.voice_io.play_wav", play)
+    text = "First sentence is here. Second sentence is here. Third one too."
+
+    assert speak(text, _Console(), session) is True
+    assert stopped == [True]
+    assert played == [b"First sentence is here."]  # the rest is never played
+
+
+def test_reply_plays_to_the_end_without_barge_in(monkeypatch):
+    backend = _Backend()
+    played = _capture_playback(monkeypatch)
+    session = _session(monkeypatch, backend)  # no wake detector: --voice mode
+    text = "First sentence is here. Second sentence is here."
+
+    assert speak(text, _Console(), session) is False
+    assert len(played) == 2
 
 
 def test_split_keeps_text_without_sentence_breaks_whole():

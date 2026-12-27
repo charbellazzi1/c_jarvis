@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from openjarvis.speech import voice_io
 from openjarvis.speech.voice_io import (
     play_audio_file,
     record_until_silence,
@@ -66,6 +67,25 @@ def test_post_speech_uses_normal_silence_window(monkeypatch) -> None:
     )
 
     assert stream.reads == 3
+
+
+def test_loud_background_noise_does_not_keep_recording(monkeypatch) -> None:
+    np = pytest.importorskip("numpy")
+    loud = np.full(1024, 2000, dtype=np.int16).tobytes()  # e.g. music on a TV
+    stream = _FakeStream([loud] * 400)
+    monkeypatch.setitem(
+        sys.modules,
+        "sounddevice",
+        SimpleNamespace(RawInputStream=lambda **kwargs: stream),
+    )
+    detector = Mock()
+    detector.predict.side_effect = [0.9] * 10 + [0.1] * 390  # 10 frames of voice
+    monkeypatch.setattr(voice_io, "load_speech_detector", lambda: detector)
+
+    record_until_silence(silence_seconds=1.5)
+
+    detector.reset_states.assert_called_once()
+    assert stream.reads == 10 + int(1.5 * 16000 / 1024)
 
 
 def _install_playback(monkeypatch, read):

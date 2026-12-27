@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import functools
 import io
+import logging
+import threading
+import time
 import wave
 from pathlib import Path
+
+from openjarvis.core import voice_debug
+
+logger = logging.getLogger(__name__)
 
 _SAMPLE_RATE = 16000
 _CHANNELS = 1
 _CHUNK = 1024
 _SILENCE_THRESHOLD = 500  # RMS below this → silence
+_SPEECH_PROBABILITY = 0.6  # voice detector score at or above this → speech
 _SILENCE_SECONDS = 1.5  # seconds of silence before auto-stop
 _STARTUP_SILENCE_SECONDS = 5.0  # give up early if speech never begins
 _MAX_RECORD_SECONDS = 30  # safety ceiling
@@ -26,6 +35,29 @@ def _rms(data: bytes) -> float:
     return (sum(s * s for s in shorts) / n) ** 0.5
 
 
+@functools.lru_cache(maxsize=1)
+def load_speech_detector() -> object | None:
+    """Load the Silero voice detector shipped with openWakeWord, or None.
+
+    It tells a voice from music or fan noise, which loudness cannot: in a room
+    louder than ``_SILENCE_THRESHOLD`` a recording would never see silence.
+    """
+    try:
+        from openwakeword.vad import VAD
+
+        return VAD()
+    except Exception as exc:  # not installed, or its model file is missing
+        logger.debug("Voice detector unavailable, using loudness: %s", exc)
+        return None
+
+
+def _mic_name(sd: object) -> str:
+    try:
+        return str(sd.query_devices(kind="input")["name"])
+    except Exception:  # only shown on the debug page
+        return "unknown"
+
+
 def record_until_silence(
     *,
     sample_rate: int = _SAMPLE_RATE,
@@ -34,7 +66,10 @@ def record_until_silence(
     startup_silence_seconds: float = _STARTUP_SILENCE_SECONDS,
     max_seconds: float = _MAX_RECORD_SECONDS,
 ) -> bytes:
-    """Record from the default microphone until silence is detected.
+    """Record from the default microphone until the speaker goes quiet.
+
+    Uses the voice detector when available, else loudness against
+    ``silence_threshold``.
 
     Returns raw WAV bytes (16-bit mono).
     Raises RuntimeError if sounddevice is not installed.
@@ -55,6 +90,17 @@ def record_until_silence(
     frames: list[bytes] = []
     silence_count = 0
     has_speech = False
+    # The detector only accepts 16 kHz audio.
+    detector = load_speech_detector() if sample_rate == _SAMPLE_RATE else None
+    if detector is not None:
+        import numpy as np
+
+        detector.reset_states()
+    speech_started_s = None
+    peak = 0.0
+    overflows = 0
+    stopped = "max length"
+    started = time.perf_counter()
 
     with sd.RawInputStream(
         samplerate=sample_rate,
@@ -62,26 +108,58 @@ def record_until_silence(
         dtype="int16",
         blocksize=_CHUNK,
     ) as stream:
+        if voice_debug.enabled():
+            voice_debug.emit("record", "start", mic=_mic_name(sd))
         for _ in range(max_chunks):
-            raw, _ = stream.read(_CHUNK)
+            raw, overflowed = stream.read(_CHUNK)
+            overflows += bool(overflowed)
             data = bytes(raw)
             frames.append(data)
 
             amplitude = _rms(data)
-            if amplitude > silence_threshold:
+            peak = max(peak, amplitude)
+            if detector is not None:
+                samples = np.frombuffer(data, dtype=np.int16)
+                probability = float(detector.predict(samples, frame_size=512))
+                is_speech = probability >= _SPEECH_PROBABILITY
+            else:
+                probability = None
+                is_speech = amplitude > silence_threshold
+            voice_debug.live(amplitude, speech=probability)
+            if is_speech:
+                if not has_speech:
+                    speech_started_s = (len(frames) - 1) / chunks_per_second
                 has_speech = True
                 silence_count = 0
             elif not has_speech and len(frames) >= startup_silence_chunks:
+                stopped = "no speech"
                 break
             elif has_speech:
                 silence_count += 1
                 if silence_count >= silence_chunks:
+                    stopped = "silence"
                     break
 
-    return _frames_to_wav(frames, sample_rate)
+    audio = _frames_to_wav(frames, sample_rate)
+    voice_debug.emit(
+        "record",
+        "end",
+        audio=audio,
+        ms=voice_debug.ms_since(started),
+        seconds=len(frames) / chunks_per_second,
+        stopped=stopped,
+        speech_started_s=speech_started_s,
+        trailing_silence_s=silence_count / chunks_per_second,
+        peak=peak,
+        detector="loudness" if detector is None else "voice",
+        silence_threshold=silence_threshold,
+        overflows=overflows,
+    )
+    return audio
 
 
 _WAKE_CHUNK = 1280  # openWakeWord scores 80 ms frames of 16 kHz audio
+_NEAR_MISS_SCORE = 0.2  # debug page: report rejected peaks above this
 
 
 def load_wake_detector(model: str) -> object:
@@ -110,8 +188,13 @@ def wait_for_wake_word(
     *,
     threshold: float = 0.5,
     sample_rate: int = _SAMPLE_RATE,
-) -> None:
-    """Block until ``detector`` scores a mic frame at or above ``threshold``."""
+    stop: threading.Event | None = None,
+) -> bool:
+    """Block until ``detector`` scores a mic frame at or above ``threshold``.
+
+    Returns True on a detection, or False once ``stop`` is set (checked every
+    80 ms frame), which lets the caller listen only while a reply plays.
+    """
     try:
         import numpy as np
         import sounddevice as sd
@@ -124,17 +207,45 @@ def wait_for_wake_word(
     # Drop audio buffered from the previous wake, or the tail of the last
     # "jarvis" would retrigger immediately.
     detector.reset()
+    stage = "wake" if stop is None else "barge"
+    started = time.perf_counter()
+    peak = 0.0
     with sd.RawInputStream(
         samplerate=sample_rate,
         channels=_CHANNELS,
         dtype="int16",
         blocksize=_WAKE_CHUNK,
     ) as stream:
-        while True:
+        while stop is None or not stop.is_set():
             raw, _ = stream.read(_WAKE_CHUNK)
             scores = detector.predict(np.frombuffer(bytes(raw), dtype=np.int16))
-            if max(scores.values(), default=0.0) >= threshold:
-                return
+            score = max(scores.values(), default=0.0)
+            if voice_debug.enabled():
+                voice_debug.live(_rms(bytes(raw)), score)
+            if score >= threshold:
+                voice_debug.emit(
+                    stage,
+                    "detected",
+                    ms=voice_debug.ms_since(started),
+                    score=float(score),
+                    threshold=threshold,
+                )
+                return True
+            if score >= _NEAR_MISS_SCORE:
+                peak = max(peak, score)
+            elif peak:
+                voice_debug.emit(
+                    stage, "near miss", score=float(peak), threshold=threshold
+                )
+                peak = 0.0
+    return False
+
+
+def stop_playback() -> None:
+    """Stop ``play_wav`` playback from another thread (its ``sd.wait`` returns)."""
+    import sounddevice as sd
+
+    sd.stop()
 
 
 def _frames_to_wav(frames: list[bytes], sample_rate: int) -> bytes:

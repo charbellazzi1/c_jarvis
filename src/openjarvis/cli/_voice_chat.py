@@ -6,9 +6,12 @@ import logging
 import queue
 import re
 import threading
+import time
 from typing import Any, Optional
 
 from rich.markup import escape
+
+from openjarvis.core import voice_debug
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +94,17 @@ class VoiceSession:
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("Speech synthesis cancelled")
-            return backend.synthesize(text, **synth_kwargs)
+            started = time.perf_counter()
+            result = backend.synthesize(text, **synth_kwargs)
+            voice_debug.emit(
+                "tts",
+                "done",
+                ms=voice_debug.ms_since(started),
+                text=text,
+                backend=getattr(backend, "backend_id", "?"),
+                voice=synth_kwargs.get("voice_id", ""),
+            )
+            return result
         finally:
             self._synthesis_lock.release()
 
@@ -105,12 +118,23 @@ class VoiceSession:
         threading.Thread(target=self._warm_up, name="voice-warmup", daemon=True).start()
 
     def _warm_up(self) -> None:
+        from openjarvis.speech.voice_io import load_speech_detector
+
+        load_speech_detector()
+        started = time.perf_counter()
         with self._stt_lock:
             try:
                 ensure_model = getattr(self.get_stt_backend(), "_ensure_model", None)
                 if callable(ensure_model):
                     ensure_model()
-            except Exception:
+                voice_debug.emit(
+                    "load",
+                    "done",
+                    ms=voice_debug.ms_since(started),
+                    text="Speech recognition ready",
+                )
+            except Exception as exc:
+                voice_debug.emit("load", "error", error=f"Speech recognition: {exc}")
                 logger.debug("STT warm-up failed", exc_info=True)
         with self._tts_lock:
             try:
@@ -119,7 +143,8 @@ class VoiceSession:
                     # A short synthesis also loads the language pipeline and
                     # voice tensor, not just the shared model.
                     self._synthesize(backend, "Ok.", self.synth_kwargs_for(backend))
-            except Exception:
+            except Exception as exc:
+                voice_debug.emit("load", "error", error=f"Voice: {exc}")
                 logger.debug("TTS warm-up failed", exc_info=True)
 
     def get_stt_backend(self) -> Any:
@@ -219,6 +244,16 @@ class VoiceSession:
     def get_wake_threshold(self) -> float:
         return float(self._speech_config().wake_threshold)
 
+    def barge_in_detector(self) -> Any:
+        """The wake detector that may interrupt a reply, or None.
+
+        Only in wake mode (the detector is loaded by the first wake wait) and
+        while ``speech.barge_in`` is on.
+        """
+        if not getattr(self._speech_config(), "barge_in", True):
+            return None
+        return self._wake_detector
+
 
 def read_voice_input(console: Any, session: VoiceSession) -> Optional[str] | object:
     """Accept a typed command/message, or record after an empty submission."""
@@ -237,15 +272,24 @@ def read_wake_input(console: Any, session: VoiceSession) -> Optional[str] | obje
     try:
         detector = session.get_wake_detector()
     except Exception as exc:
+        voice_debug.emit("wake", "error", error=str(exc))
         console.print(f"[red]Wake word unavailable: {_terminal_safe_text(exc)}[/red]")
         return VOICE_EXIT
 
     console.print("[dim cyan]Waiting for wake word… (Ctrl-C to quit)[/dim cyan]")
+    if voice_debug.enabled():
+        voice_debug.emit(
+            "wake",
+            "waiting",
+            model=session._speech_config().wake_model,
+            threshold=session.get_wake_threshold(),
+        )
     try:
         wait_for_wake_word(detector, threshold=session.get_wake_threshold())
     except KeyboardInterrupt:
         return VOICE_EXIT
     except Exception as exc:
+        voice_debug.emit("wake", "error", error=f"Mic: {exc}")
         console.print(f"[red]Mic error: {_terminal_safe_text(exc)}[/red]")
         return VOICE_EXIT
     return record_voice(console, session)
@@ -261,6 +305,7 @@ def record_voice(
     active_session = session or VoiceSession()
     backend = active_session.get_stt_backend()
     if backend is None:
+        voice_debug.emit("stt", "error", error="No speech-to-text backend available")
         console.print(
             "[red]No speech-to-text backend available. "
             "Install the voice dependencies with: "
@@ -279,27 +324,47 @@ def record_voice(
         # OSError), so report them without letting terminal control sequences
         # through. SystemExit deliberately continues to propagate, while
         # Ctrl-C maps to the chat loop's graceful-exit sentinel above.
+        voice_debug.emit("record", "error", error=f"Mic: {exc}")
         console.print(f"[red]Mic error: {_terminal_safe_text(exc)}[/red]")
         return VOICE_EXIT
 
     console.print("[dim]Transcribing…[/dim]")
+    started = time.perf_counter()
     try:
-        result = backend.transcribe(
-            audio_bytes, format="wav", language=active_session.get_stt_language()
-        )
+        stt_kwargs: dict[str, Any] = {"language": active_session.get_stt_language()}
+        hotwords = getattr(active_session._speech_config(), "hotwords", "")
+        if hotwords and getattr(backend, "supports_hotwords", False):
+            stt_kwargs["hotwords"] = hotwords
+        result = backend.transcribe(audio_bytes, format="wav", **stt_kwargs)
         text = result.text.strip()
+        voice_debug.emit(
+            "stt",
+            "done",
+            ms=voice_debug.ms_since(started),
+            text=text,
+            language=getattr(result, "language", None),
+            confidence=getattr(result, "confidence", None),
+            backend=getattr(backend, "backend_id", "?"),
+            hotwords=stt_kwargs.get("hotwords", ""),
+        )
         if text:
             console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(text)}")
             return text
         console.print("[dim]Nothing heard — try again.[/dim]")
         return None
     except Exception as exc:
+        voice_debug.emit(
+            "stt", "error", ms=voice_debug.ms_since(started), error=str(exc)
+        )
         console.print(f"[red]Transcription error: {_terminal_safe_text(exc)}[/red]")
         return None
 
 
-def speak(text: str, console: Any, session: VoiceSession | None = None) -> None:
-    """Synthesize and play text, reusing a healthy backend for the session."""
+def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
+    """Synthesize and play text, reusing a healthy backend for the session.
+
+    Returns True when the user cut the reply off by saying the wake word.
+    """
     from openjarvis.speech.voice_io import play_wav
 
     active_session = session or VoiceSession()
@@ -310,7 +375,7 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> None:
         active_session.get_voice_preferences()
     except Exception as exc:
         console.print(f"[red]Invalid speech config: {_terminal_safe_text(exc)}[/red]")
-        return
+        return False
 
     chunks = _split_for_speech(text)
     while (backend := active_session.get_tts_backend()) is not None:
@@ -320,6 +385,7 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> None:
             # is playing, falling back would restart the reply from the top.
             first = active_session._synthesize(backend, chunks[0], synth_kwargs)
         except Exception as exc:
+            voice_debug.emit("tts", "error", error=str(exc))
             console.print(
                 f"[dim yellow]Voice backend "
                 f"{getattr(backend, 'backend_id', '?')!r} failed: "
@@ -327,15 +393,60 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> None:
             )
             active_session.discard_tts_backend()
             continue
-        _play_pipelined(
-            backend, first, chunks[1:], synth_kwargs, console, play_wav, active_session
-        )
-        return
+        interrupted = threading.Event()
+        done = threading.Event()
+        watcher = None
+        detector = active_session.barge_in_detector()
+        if detector is not None:
+            watcher = threading.Thread(
+                target=_watch_for_barge_in,
+                args=(detector, active_session.get_wake_threshold(), done, interrupted),
+                name="voice-barge-in",
+                daemon=True,
+            )
+            watcher.start()
+        try:
+            _play_pipelined(
+                backend,
+                first,
+                chunks[1:],
+                synth_kwargs,
+                console,
+                play_wav,
+                active_session,
+                cancel=interrupted,
+            )
+        finally:
+            done.set()
+            if watcher is not None:
+                # Its mic stream must be closed before the next recording opens.
+                watcher.join(timeout=1.0)
+        if interrupted.is_set():
+            voice_debug.emit("play", "interrupted")
+        return interrupted.is_set()
 
+    voice_debug.emit("tts", "error", error="No voice backend available")
     console.print(
         "[dim yellow]No TTS backend available — install kokoro: "
         "pip install kokoro[/dim yellow]"
     )
+    return False
+
+
+def _watch_for_barge_in(
+    detector: Any, threshold: float, done: threading.Event, hit: threading.Event
+) -> None:
+    """Listen for the wake word while a reply plays; on a hit, stop playback."""
+    from openjarvis.speech.voice_io import stop_playback, wait_for_wake_word
+
+    try:
+        if wait_for_wake_word(detector, threshold=threshold, stop=done):
+            hit.set()
+            stop_playback()
+    except Exception as exc:
+        voice_debug.emit("barge", "error", error=str(exc))
+        # A mic failure must not break playback; the reply just can't be cut off.
+        logger.debug("Barge-in listener failed", exc_info=True)
 
 
 def _split_for_speech(text: str) -> list[str]:
@@ -364,8 +475,12 @@ def _play_pipelined(
     console: Any,
     play_wav: Any,
     session: VoiceSession,
+    *,
+    cancel: threading.Event | None = None,
 ) -> None:
     """Play ``first`` while prefetching at most one subsequent chunk.
+
+    Setting ``cancel`` (barge-in) stops before the next chunk plays.
 
     Cancellation prevents further synthesis. An already-running synchronous
     backend call may finish, so joining it on interruption is time-bounded.
@@ -411,14 +526,20 @@ def _play_pipelined(
         result = first
         for remaining in range(len(rest), -1, -1):
             if isinstance(result, Exception):
+                voice_debug.emit("tts", "error", error=str(result))
                 console.print(
                     f"[dim yellow]Voice playback stopped: "
                     f"{_terminal_safe_text(result)}[/dim yellow]"
                 )
                 return
+            if cancel is not None and cancel.is_set():
+                return
             if result.audio:
+                voice_debug.emit("play", "start")
+                started = time.perf_counter()
                 play_wav(result.audio, sample_rate=result.sample_rate)
-            if remaining:
+                voice_debug.emit("play", "done", ms=voice_debug.ms_since(started))
+            if remaining and not (cancel is not None and cancel.is_set()):
                 while True:
                     try:
                         result = results.get(timeout=0.05)
@@ -431,6 +552,7 @@ def _play_pipelined(
                         slots.release()
                         break
     except Exception as exc:
+        voice_debug.emit("play", "error", error=str(exc))
         console.print(
             "[dim yellow]Voice playback failed: "
             f"{_terminal_safe_text(exc)}[/dim yellow]"

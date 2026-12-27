@@ -247,6 +247,25 @@ class TestVoiceInput:
         record.assert_not_called()
         assert "OpenJarvis[speech]" in str(console.print.call_args)
 
+    @pytest.mark.parametrize("supported", [True, False])
+    def test_hotwords_reach_only_backends_that_support_them(self, supported) -> None:
+        config = JarvisConfig()
+        config.speech.hotwords = "Commands: weather."
+        backend = MagicMock(supports_hotwords=supported)
+        backend.transcribe.return_value = SimpleNamespace(text="hi")
+        with (
+            patch(
+                "openjarvis.speech._discovery.get_speech_backend",
+                return_value=backend,
+            ),
+            patch(
+                "openjarvis.speech.voice_io.record_until_silence", return_value=b"wav"
+            ),
+        ):
+            assert record_voice(MagicMock(), VoiceSession(config)) == "hi"
+
+        assert ("hotwords" in backend.transcribe.call_args.kwargs) is supported
+
     def test_stt_backend_is_cached_for_the_chat_session(self) -> None:
         backend = MagicMock()
         backend.transcribe.side_effect = [

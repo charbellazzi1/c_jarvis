@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis debug</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f4f6f7, #101517); --panel: light-dark(#fff, #181f22);
+  --line: light-dark(#d5dcdf, #2c373b); --text: light-dark(#172024, #e4ebed);
+  --dim: light-dark(#5a686e, #93a2a8); --accent: light-dark(#0a7488, #4fc3d9);
+  --bad: light-dark(#b3261e, #ff8a80); --warn: light-dark(#8a5300, #f0b357);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+header, main { max-width: 1400px; margin: auto; padding: 16px 20px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; padding-bottom: 0; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; }
+.dim { color: var(--dim); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 14px; min-width: 0; }
+#steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; list-style: none; margin: 0 0 14px; padding: 0; }
+#steps li { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); min-width: 0; }
+#steps b, #steps span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#steps span { color: var(--dim); font-size: 13px; }
+#steps li[aria-current] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#steps li[aria-current] b { color: var(--accent); }
+.graphs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+canvas { width: 100%; height: 110px; display: block; }
+.cols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; align-items: start; }
+#turns { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto; }
+#turns button { width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 8px; }
+#turns button[aria-pressed=true] { border-color: var(--accent); }
+button { font: inherit; color: inherit; cursor: pointer; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.head { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+#checks { margin: 0; padding-left: 20px; }
+.bar { display: grid; grid-template-columns: 150px minmax(0, 1fr) 70px; gap: 10px; align-items: center; font-size: 13px; }
+.bar i { display: block; height: 12px; border-radius: 3px; background: var(--accent); min-width: 2px; }
+.bar i.bad { background: var(--bad); } .bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#log details { border-top: 1px solid var(--line); padding: 6px 0; }
+#log summary { display: grid; grid-template-columns: 72px 150px minmax(0, 1fr) 70px; gap: 10px; cursor: pointer; list-style: none; }
+#log summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#log .num { font-variant-numeric: tabular-nums; color: var(--dim); } #log .num:last-child { text-align: right; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; background: var(--bg); padding: 10px; border-radius: 6px; margin: 8px 0; max-height: 420px; overflow: auto; }
+audio { width: 100%; max-width: 420px; height: 36px; margin-top: 8px; }
+@media (max-width: 800px) { .cols, .graphs { grid-template-columns: 1fr; } #steps { grid-template-columns: repeat(3, 1fr); } #turns { max-height: 200px; } }
+</style>
+</head>
+<body>
+<header><h1>Jarvis debug</h1><span id="status" role="status" class="dim">Connecting…</span><span id="setup" class="dim"></span></header>
+<main>
+  <ol id="steps"></ol>
+  <div class="graphs">
+    <section class="panel"><h2>Wake word score <span id="scoreNow" class="dim"></span></h2><canvas id="score" role="img" aria-label="Wake word score over the last 15 seconds"></canvas></section>
+    <section class="panel"><h2>Voice detected <span id="speechNow" class="dim"></span></h2><canvas id="speech" role="img" aria-label="Probability that someone is speaking, over the last 15 seconds"></canvas></section>
+    <section class="panel"><h2>Mic level <span id="micNow" class="dim"></span></h2><canvas id="mic" role="img" aria-label="Microphone level over the last 15 seconds"></canvas></section>
+  </div>
+  <div class="cols">
+    <section class="panel"><div class="head"><h2>Backlog</h2><button id="follow" hidden>Go to live</button></div><ul id="turns"></ul></section>
+    <div>
+      <section class="panel"><div class="head"><h2 id="title">Waiting for the first turn</h2><button id="copy">Copy turn</button></div><ul id="checks"></ul></section>
+      <section class="panel"><h2>Where the time went</h2><div id="timeline" class="dim">Nothing yet.</div></section>
+      <section class="panel"><h2>Every step</h2><div id="log"></div></section>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const STEPS = [["wake", "Wake word"], ["record", "Record"], ["stt", "Transcribe"], ["llm", "Think"], ["tool", "Tools"], ["speak", "Speak"]];
+const NAMES = {setup: "Setup", load: "Load model", wake: "Wake word", barge: "Interrupt", record: "Record", stt: "Transcribe", request: "Request", memory: "Memory", llm: "Think", tool: "Tool", guard: "Security", tts: "Make voice", play: "Play voice", chat: "Chat"};
+let session = null, last = 0, events = [], selected = null, drawn = null, setup = {};
+
+const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+const time = ms => ms == null ? "" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+const isError = e => e.event === "error" || e.stage === "guard";
+const turnEvents = turn => events.filter(e => e.turn === turn);
+const find = (list, stage, event) => list.find(e => e.stage === stage && e.event === event);
+const heard = list => find(list, "request", "text")?.data.text ?? find(list, "stt", "done")?.data.text;
+
+function summary(e) {
+  const d = e.data;
+  if (d.error) return d.error;
+  switch (`${e.stage}/${e.event}`) {
+    case "wake/waiting": return `Listening for "${d.model}" (needs ${d.threshold})`;
+    case "barge/waiting": return "Listening for the wake word while speaking";
+    case "wake/detected": case "barge/detected": return `Heard it, score ${d.score.toFixed(2)}`;
+    case "wake/near miss": case "barge/near miss": return `Almost: score ${d.score.toFixed(2)}, needs ${d.threshold}`;
+    case "record/start": return `Mic open: ${d.mic}`;
+    case "record/end": return `${d.seconds.toFixed(1)} s recorded, stopped: ${d.stopped}`;
+    case "llm/start": return `${d.model}, ${d.prompt.length} messages, ${d.tools_offered.length} tools offered`;
+    case "llm/done": return d.tool_calls.length ? `Wants tools: ${d.tool_calls.map(c => c.name).join(", ")}` : d.text || "(empty reply)";
+    case "tool/start": return `${d.tool} ${JSON.stringify(d.arguments)}`;
+    case "tool/done": return `${d.tool}: ${d.result}`;
+    case "stt/done": return d.text ? `"${d.text}" (${d.language ?? "?"})` : "(no words)";
+    case "play/start": return "Speaking…";
+    case "play/done": return "Finished playing";
+    case "play/interrupted": return "You cut the reply off";
+  }
+  return d.text ?? d.details?.tool ?? e.event;
+}
+
+// Plain-language findings, so a bad turn points at the layer to change.
+function checks(list) {
+  const out = [], add = (cls, text) => out.push([cls, text]);
+  const rec = find(list, "record", "end"), r = rec?.data, stt = find(list, "stt", "done");
+  for (const e of list) if (isError(e)) add("bad", `${NAMES[e.stage] ?? e.stage}: ${e.data.error ?? e.data.result ?? e.event}`);
+  const near = list.filter(e => e.stage === "wake" && e.event === "near miss");
+  if (near.length) add("warn", `Wake word almost triggered ${near.length} time(s), best score ${Math.max(...near.map(e => e.data.score)).toFixed(2)}. If that was you, lower wake_threshold.`);
+  if (r) {
+    if (r.speech_started_s == null) add("bad", r.detector === "voice" ? "No voice was detected in the recording. Play it to check what the mic heard." : `The mic never got louder than the silence limit (loudest ${Math.round(r.peak)}, limit ${r.silence_threshold}). Check the mic, or lower the limit.`);
+    else if (r.speech_started_s < 0.1) add("warn", "You were already talking when recording began, so the first words may be cut. Play the recording to check.");
+    if (r.stopped === "max length") add("warn", r.detector === "voice" ? "Recording hit its maximum length: it kept hearing a voice, maybe a TV or someone else talking." : "Recording hit its maximum length: background noise is probably above the silence limit.");
+    if (r.overflows) add("warn", `The mic dropped audio ${r.overflows} time(s): the laptop was too busy.`);
+  }
+  if (stt && !stt.data.text) add("bad", "Transcription found no words in the recording.");
+  if (stt?.data.confidence != null && stt.data.confidence < 0.6) add("warn", `Transcription guessed the language "${stt.data.language}" with only ${Math.round(stt.data.confidence * 100)}% confidence. Setting speech.language would help.`);
+  if (find(list, "llm", "start") && setup.tools && !setup.tools.length) add("warn", `The "${setup.agent}" agent has no tools: it can only talk, not do things like send an email.`);
+  const play = find(list, "play", "start");
+  if (rec && play) add("", `You waited ${time((play.t - rec.t + r.trailing_silence_s) * 1000)} from your last word to Jarvis's first (${time(r.trailing_silence_s * 1000)} of it was waiting for silence).`);
+  return out;
+}
+
+function drawTurns() {
+  const latest = events.at(-1)?.turn ?? 0;
+  const turns = [...new Set(events.map(e => e.turn))].filter(t => t === latest || t === selected || turnEvents(t).some(e => !e.background && !["wake", "setup"].includes(e.stage)));
+  $("turns").replaceChildren(...turns.reverse().map(turn => {
+    const list = turnEvents(turn), li = el("li"), b = el("button");
+    const wentWrong = checks(list).some(c => c[0] === "bad");
+    b.append(el("div", heard(list) ?? (turn === latest ? "Live now" : "Nothing understood")), el("div", `#${turn}  ${new Date(list[0].t * 1000).toLocaleTimeString()}${wentWrong ? "  has a problem" : ""}`, wentWrong ? "bad" : "dim"));
+    b.setAttribute("aria-pressed", turn === (selected ?? latest));
+    b.onclick = () => { selected = turn; draw(); };
+    li.append(b); return li;
+  }));
+}
+
+function row(e) {
+  const d = el("details"), s = el("summary"), bad = isError(e) ? "bad" : null;
+  s.append(el("span", new Date(e.t * 1000).toLocaleTimeString([], {hour12: false}), "num"), el("span", NAMES[e.stage] ?? e.stage, bad), el("span", summary(e), bad), el("span", time(e.data.ms), "num"));
+  d.append(s);
+  d.addEventListener("toggle", () => {
+    if (!d.open || d.children.length > 1) return;
+    if (e.audio) { const a = el("audio"); a.controls = true; a.src = `/audio/${e.id}`; d.append(a); }
+    const {prompt, ...rest} = e.data;
+    d.append(el("pre", JSON.stringify(rest, null, 2)));
+    if (prompt) d.append(el("pre", prompt.map(m => `[${m.role}]\n${m.content || ""}${m.tool_calls.map(c => `\n→ ${c.name} ${c.arguments}`).join("")}`).join("\n\n")));
+  });
+  return d;
+}
+
+function draw() {
+  const latest = events.at(-1)?.turn ?? 0, turn = selected ?? latest, list = turnEvents(turn);
+  $("follow").hidden = selected == null;
+  drawTurns();
+  $("title").textContent = heard(list) ?? (turn === latest ? "Live now" : `Turn ${turn}`);
+  const found = checks(list);
+  $("checks").replaceChildren(...(found.length ? found : [["dim", "No problems spotted."]]).map(([cls, text]) => el("li", text, cls)));
+
+  // Waiting for the wake word is idle time, not latency.
+  const timed = list.filter(e => e.data.ms != null && !e.background && e.stage !== "wake");
+  const start = Math.min(...timed.map(e => e.t * 1000 - e.data.ms)), span = Math.max(...timed.map(e => e.t * 1000)) - start || 1;
+  $("timeline").replaceChildren(...(timed.length ? timed.map(e => {
+    const bar = el("div", null, "bar"), track = el("div"), fill = el("i", null, isError(e) ? "bad" : null);
+    fill.style.marginLeft = `${(e.t * 1000 - e.data.ms - start) / span * 100}%`;
+    fill.style.width = `${e.data.ms / span * 100}%`;
+    track.append(fill); bar.append(el("span", (NAMES[e.stage] ?? e.stage) + (e.data.tool ? ` ${e.data.tool}` : "")), track, el("span", time(e.data.ms)));
+    return bar;
+  }) : [el("span", "Nothing yet.")]));
+
+  // Append only, so opened steps stay open while the turn is live.
+  if (drawn?.turn !== turn) { drawn = {turn, id: 0}; $("log").replaceChildren(); }
+  for (const e of list) if (e.id > drawn.id) { $("log").append(row(e)); drawn.id = e.id; }
+}
+
+function drawSteps() {
+  const now = events.findLast(e => !e.background && !["barge", "setup", "guard"].includes(e.stage));
+  const key = now && `${now.stage}/${now.event}`;
+  const next = {"wake/detected": "record", "record/end": "stt", "stt/done": "llm", "request/text": "llm"};
+  const active = next[key] ?? (["tts", "play"].includes(now?.stage) ? "speak" : now?.stage);
+  const list = now ? turnEvents(now.turn) : [];
+  $("steps").replaceChildren(...STEPS.map(([id, name]) => {
+    const li = el("li"), e = list.findLast(e => !e.background && (id === "speak" ? ["tts", "play"].includes(e.stage) : e.stage === id));
+    li.append(el("b", name), el("span", e ? summary(e) : "–"));
+    if (e) li.title = summary(e);
+    if (id === active) li.setAttribute("aria-current", "step");
+    return li;
+  }));
+}
+
+function graph(canvas, points, now, limit, scale) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio, c = canvas.getContext("2d");
+  canvas.width = w * dpr; canvas.height = h * dpr; c.scale(dpr, dpr);
+  // Canvas can't resolve light-dark(), so read computed colors off elements.
+  const color = cls => getComputedStyle(document.querySelector(cls)).color;
+  const y = v => h - 3 - Math.min(1, scale(v)) * (h - 6);
+  if (limit != null) {
+    c.strokeStyle = c.fillStyle = color("#status"); c.setLineDash([4, 4]); c.beginPath(); c.moveTo(0, y(limit)); c.lineTo(w, y(limit)); c.stroke();
+    c.setLineDash([]); c.font = "12px system-ui"; c.fillText(`limit ${limit}`, 2, y(limit) - 4);
+  }
+  c.strokeStyle = color("#probe"); c.lineWidth = 2; c.beginPath();
+  let previous = null;
+  for (const [t, v] of points) {
+    const x = w - (now - t) / 15 * w;
+    previous != null && t - previous < 0.5 ? c.lineTo(x, y(v)) : c.moveTo(x, y(v));
+    previous = t;
+  }
+  c.stroke();
+}
+
+async function poll() {
+  try {
+    const reply = await (await fetch(`/events?after=${last}`)).json();
+    if (reply.session !== session) {
+      const restarted = session !== null;
+      session = reply.session; last = 0; events = []; selected = drawn = null; setup = {};
+      if (restarted) return setTimeout(poll, 0);
+    }
+    if (reply.events.length) {
+      events.push(...reply.events); last = events.at(-1).id;
+      setup = events.find(e => e.stage === "setup")?.data ?? setup;
+      if (setup.model) $("setup").textContent = `${setup.model} · ${setup.agent} agent · ${setup.tools.length ? setup.tools.join(", ") : "no tools"}`;
+      draw(); drawSteps();
+    }
+    $("status").textContent = "Live"; $("status").className = "dim";
+    const samples = reply.samples, fresh = samples.length && reply.now - samples.at(-1)[0] < 0.5;
+    graph($("score"), samples.filter(s => s[1] != null).map(s => [s[0], s[1]]), reply.now, setup.wake_threshold, v => v);
+    graph($("mic"), samples.map(s => [s[0], s[2]]), reply.now, setup.silence_threshold, v => Math.sqrt(v / 8000));
+    graph($("speech"), samples.filter(s => s[3] != null).map(s => [s[0], s[3]]), reply.now, setup.speech_probability, v => v);
+    $("speechNow").textContent = fresh && samples.at(-1)[3] != null ? samples.at(-1)[3].toFixed(2) : "not recording";
+    $("scoreNow").textContent = fresh && samples.at(-1)[1] != null ? samples.at(-1)[1].toFixed(2) : "not listening";
+    $("micNow").textContent = fresh ? Math.round(samples.at(-1)[2]) : "mic closed";
+  } catch (err) {
+    if (!(err instanceof TypeError) || session === null) console.error(err);
+    $("status").textContent = "Jarvis is not running. The backlog below is from the last session."; $("status").className = "bad";
+    return setTimeout(poll, 1500);
+  }
+  setTimeout(poll, 150);
+}
+$("follow").onclick = () => { selected = null; draw(); };
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText(JSON.stringify({setup, turn: turnEvents(selected ?? events.at(-1)?.turn)}, null, 2));
+  $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy turn", 1500);
+};
+document.body.append(Object.assign(el("i"), {id: "probe", hidden: true, style: "color: var(--accent)"}));
+poll();
+</script>
+</body>
+</html>

@@ -18,8 +18,10 @@ from openjarvis.cli._voice_chat import (
     VoiceSession,
     read_voice_input,
     read_wake_input,
+    record_voice,
     speak,
 )
+from openjarvis.core import voice_debug
 from openjarvis.core.config import load_config
 from openjarvis.core.events import EventBus
 from openjarvis.core.types import Message, Role
@@ -130,6 +132,13 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     default=False,
     help="Hands-free voice: wait for the wake word before each turn (implies --voice).",
 )
+@click.option(
+    "--debug",
+    "debug_page",
+    is_flag=True,
+    default=False,
+    help="Open a local web page showing every step live, from wake word to reply.",
+)
 @runtime_cli_options
 def chat(
     engine_key: str | None,
@@ -141,6 +150,7 @@ def chat(
     persona_name: str | None,
     voice_mode: bool,
     wake_mode: bool,
+    debug_page: bool,
     num_ctx: int | None,
     num_gpu: int | None,
     skip_runtime_panel: bool,
@@ -163,7 +173,7 @@ def chat(
     Pass --voice to use microphone input (silence-detection) and hear responses
     read back via text-to-speech (kokoro local or OpenAI TTS). Pass --wake to
     go hands-free: each turn starts when the wake word ([speech] wake_model)
-    is heard.
+    is heard. Add --debug to watch every step live in the browser.
     """
     console = Console(stderr=True)
     voice_mode = voice_mode or wake_mode
@@ -249,6 +259,12 @@ def chat(
 
     security = setup_security(config, engine, bus)
     engine = security.engine
+
+    if debug_page:
+        debug_url = voice_debug.start()
+        click.get_current_context().call_on_close(voice_debug.stop)
+        voice_debug.trace_engine(engine)
+        voice_debug.trace_bus(bus)
 
     # Resolve agent (optional)
     agent = None
@@ -357,6 +373,37 @@ def chat(
             _close_mcp_clients(mcp_clients)
             mcp_clients = []
 
+    if debug_page:
+        import webbrowser
+
+        from openjarvis.speech.voice_io import (
+            _SILENCE_THRESHOLD,
+            _SPEECH_PROBABILITY,
+            load_speech_detector,
+        )
+
+        speech = config.speech
+        voice_debug.emit(
+            "setup",
+            "ready",
+            text=f"{engine_name} / {model}",
+            engine=engine_name,
+            model=model,
+            agent=agent_key if agent is not None else "direct",
+            tools=[tool.spec.name for tool in getattr(agent, "_tools", None) or []],
+            wake_model=speech.wake_model,
+            wake_threshold=speech.wake_threshold,
+            barge_in=speech.barge_in,
+            speech_probability=_SPEECH_PROBABILITY,
+            silence_threshold=(
+                _SILENCE_THRESHOLD if load_speech_detector() is None else None
+            ),
+            stt=f"{speech.backend} {speech.model} ({speech.device})",
+            tts=f"{speech.tts_backend} {speech.voice_id}",
+        )
+        console.print(f"  Debug page: [cyan]{debug_url}[/cyan]")
+        webbrowser.open(debug_url)
+
     # Keep voice state outside the core chat path so picker/runtime changes can
     # be layered independently. Loaded speech models live for this session.
     voice_session = VoiceSession(config) if voice_mode else None
@@ -441,13 +488,20 @@ def chat(
         history.append(Message(role=Role.SYSTEM, content=system_prompt))
 
     # REPL loop
+    barged_in = False
     while True:
         for note in _notifications.diff(get_status()):
             console.print(f"[dim cyan]{note}[/dim cyan]")
 
+        voice_debug.new_turn()
         if voice_mode:
             assert voice_session is not None
-            read_input = read_wake_input if wake_mode else read_voice_input
+            if barged_in:
+                # The wake word already interrupted the last reply: just listen.
+                read_input = record_voice
+            else:
+                read_input = read_wake_input if wake_mode else read_voice_input
+            barged_in = False
             result = read_input(console, voice_session)
             if result is VOICE_EXIT:
                 console.print("\n[dim]Goodbye![/dim]")
@@ -511,6 +565,7 @@ def chat(
 
         # Add user message
         history.append(Message(role=Role.USER, content=user_input))
+        voice_debug.emit("request", "text", text=user_input)
 
         generation_history = history
         agent_context_message = None
@@ -543,7 +598,8 @@ def chat(
                         agent_context_message = context_messages[0]
                 else:
                     generation_history = context_messages
-            except Exception:
+            except Exception as exc:
+                voice_debug.emit("memory", "error", error=str(exc))
                 logger.debug("Failed to inject memory context", exc_info=True)
 
         # Generate response even when optional memory context is unavailable.
@@ -579,7 +635,7 @@ def chat(
             console.print()
             if voice_mode:
                 assert voice_session is not None
-                speak(content, console, voice_session)
+                barged_in = speak(content, console, voice_session)
 
             publish_completed_exchange(
                 bus,
@@ -590,6 +646,7 @@ def chat(
         except KeyboardInterrupt:
             console.print("\n[dim]Generation interrupted.[/dim]")
         except Exception as exc:
+            voice_debug.emit("chat", "error", error=str(exc))
             console.print(f"\n[red]Error: {exc}[/red]\n")
 
 
