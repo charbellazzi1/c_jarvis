@@ -248,6 +248,7 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "calculator": [],
     "calendar": [Capability.NETWORK_FETCH],
     "calendar_add": [Capability.NETWORK_FETCH],
+    "calendar_change": [Capability.NETWORK_FETCH],
     "calendar_search": [Capability.FILE_READ],
     "calendar_upcoming": [Capability.FILE_READ],
     "cancel_scheduled_task": [Capability.SCHEDULE_CREATE],

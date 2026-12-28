@@ -2,7 +2,7 @@
 
 [← Everything we added](../../FORK.md)
 
-Two tools in one file, using the same GNOME Online Accounts sign-in as [email](email.md).
+Three tools in one file, using the same GNOME Online Accounts sign-in as [email](email.md).
 
 ## `calendar`: read events and free time
 
@@ -33,17 +33,44 @@ have been saved, and tells the model not to try again, so that it is not added t
 
 It always uses your main calendar in that account, and never invites other people.
 
+## `calendar_change`: remove or move an event
+
+"Remove studying tomorrow", "Move it to six", "Make it two hours."
+
+| Argument | Meaning |
+|---|---|
+| `action` | `remove` or `move` |
+| `title`, `start` | Which event: its title, and its day or start time |
+| `new_start` | For `move`. A date alone changes the day and keeps the time |
+| `minutes` | For `move`: a new length. Works without `new_start` |
+| `account` | `google` or `outlook`, only if the user names one |
+
+1. `_find_event()` looks for the event **before** asking. If nothing matches, or several events do, it
+   returns an error so that Jarvis asks which one, instead of guessing.
+2. `confirmation_prompt()` reads out the real title and time (for a move, `_move_question()` says only what
+   changes, to keep it short), and remembers that exact event in `_asked`.
+3. `execute()` only acts on a remembered event. Without a confirmation it refuses.
+
+Safeguards:
+
+- Of a repeating event, only that day changes.
+- Events with other guests are refused, because changing them could email those people. So are read-only
+  calendars. `_why_locked()` decides this.
+- Error messages leave out event titles, because they skip the prompt-injection scan.
+
 ## Where
 
 | Code | File |
 |---|---|
-| `CalendarTool`, `CalendarAddTool`, `_free_times()`, `_parse_new_event()` | [`tools/calendar.py`](../../src/openjarvis/tools/calendar.py) |
+| `CalendarTool`, `CalendarAddTool`, `CalendarChangeTool`, `_free_times()`, `_parse_new_event()`, `_find_event()`, `_moved()` | [`tools/calendar.py`](../../src/openjarvis/tools/calendar.py) |
 | `_list_accounts()`, `_token()` | [`tools/unread_email.py`](../../src/openjarvis/tools/unread_email.py) |
 | Tests | [`tests/tools/test_calendar.py`](../../tests/tools/test_calendar.py) |
 
 ## Limits
 
-- It cannot move or remove events yet, or add repeating ones. Asked to, it says nothing was changed.
+- It cannot add repeating events, change a whole series, or rename an event.
+- An all-day event can only move to another day.
 - Reads at most 100 events per calendar.
 - Needs GNOME and `busctl`, so it works on Linux only.
-- Adding was used for real with Google. Adding to Outlook is only covered by automated tests.
+- Adding, removing and moving were used for real with Google. In Outlook they are only covered by automated
+  tests.

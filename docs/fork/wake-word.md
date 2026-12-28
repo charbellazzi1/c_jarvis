@@ -27,8 +27,8 @@ would trigger it again.
 | Otherwise | `read_wake_input()`: wait for the wake word, then record |
 
 **Goodbyes.** `_GOODBYES` lists short phrases that end the conversation, but do not quit Jarvis. They count
-only while it is listening for a follow-up. Punctuation and a leading "okay"
-are ignored, but the rest must match exactly, so "no, what about Friday?" is still a question. Whisper
+only while it is listening for a follow-up. Punctuation, "Jarvis" and a leading word such as
+"okay" or "fine" are ignored, but the rest must match exactly, so "no, what about Friday?" is still a question. Whisper
 also tends to hear "you" and "thank you" in plain noise, and the list catches those too.
 
 **Barge-in.** While a reply plays, `_watch_for_barge_in()` listens on a second thread and stops playback
@@ -57,4 +57,4 @@ Settings: `wake_model`, `wake_threshold`, `barge_in`, `follow_up_seconds` ([Setu
 - A TV or another person talking during the 6 seconds can be taken as a follow-up.
 - In `--wake` mode you cannot type, so slash commands do not work. Stop it with Ctrl-C.
 - A microphone or wake word model error ends the whole chat.
-- Goodbyes that are not in the list, such as "Fine. Thank you, Jarvis.", are answered instead.
+- Goodbyes that are not in the list are answered instead.

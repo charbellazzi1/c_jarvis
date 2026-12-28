@@ -25,6 +25,7 @@ from openjarvis.cli._voice_chat import (
     read_wake_input,
     record_voice,
     speak,
+    truthful_reply,
 )
 from openjarvis.cli.chat_cmd import _read_input, chat
 from openjarvis.core.config import JarvisConfig
@@ -32,7 +33,7 @@ from openjarvis.core.events import Event, EventBus, EventType
 from openjarvis.core.registry import AgentRegistry, ToolRegistry
 from openjarvis.core.types import Role, ToolCall, ToolResult
 from openjarvis.memory.store import LocalFactStore
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from openjarvis.tools._stubs import BaseTool, Declined, ToolSpec
 
 
 class _SimpleChatAgent(BaseAgent):
@@ -273,6 +274,8 @@ class TestVoiceInput:
             (b"wav", "What did Sara say?", "What did Sara say?"),
             (b"wav", "That's all.", None),
             (b"wav", "Okay, that's it for now.", None),
+            (b"wav", "Fine. Thank you, Jarvis.", None),
+            (b"wav", "Fine, move it to six.", "Fine, move it to six."),
             (b"", "invented words", None),
         ],
     )
@@ -318,6 +321,65 @@ class TestVoiceInput:
         if not approved:
             assert result.reply == (answer if isinstance(answer, str) else "")
         assert said.call_args.args[0].startswith("Add Lunch?")
+
+    @pytest.mark.parametrize(
+        ("answers", "expected"),
+        [
+            ([], "Done."),
+            ([True], "Done."),
+            ([Declined("make it seven"), True], "Done."),  # corrected, then approved
+            ([Declined()], "Okay, I didn't do it, because you didn't say yes."),
+            ([Declined("leave it")], "I haven't done that. Done."),
+            (
+                [Declined(), True],
+                "One of those was not confirmed, so I didn't do it. Done.",
+            ),
+        ],
+    )
+    def test_replies_match_what_was_confirmed(self, answers, expected) -> None:
+        assert truthful_reply("Done.", answers) == expected
+
+    def test_a_refused_action_is_never_reported_as_done(self) -> None:
+        from openjarvis.agents.orchestrator import OrchestratorAgent
+        from openjarvis.tools.calendar import CalendarChangeTool
+
+        AgentRegistry.register_value("orchestrator", OrchestratorAgent)
+        ToolRegistry.register_value("calendar_change", CalendarChangeTool)
+        call = {"id": "1", "name": "calendar_change", "arguments": "{}"}
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.side_effect = [
+            {"content": "", "tool_calls": [call]},
+            {"content": "I've cancelled the gym."},
+        ]
+        config = JarvisConfig()
+        config.agent.default_agent = "orchestrator"
+        config.tools.enabled = ["calendar_change"]
+        with (
+            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
+            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
+            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("openjarvis.memory.build_memory_service", return_value=None),
+            patch.object(VoiceSession, "warm_up"),
+            patch.object(
+                CalendarChangeTool, "confirmation_prompt", return_value="Remove gym?"
+            ),
+            patch.object(CalendarChangeTool, "execute") as change,
+            patch("openjarvis.cli._voice_chat.speak"),
+            patch("openjarvis.cli._voice_chat.record_voice", return_value=None),
+            patch("openjarvis.cli.chat_cmd.speak", return_value=False) as said,
+            patch(
+                "openjarvis.cli.chat_cmd.read_wake_input",
+                side_effect=["Cancel the gym", VOICE_EXIT],
+            ),
+            patch("openjarvis.cli.chat_cmd.record_voice", return_value=None),
+        ):
+            result = CliRunner().invoke(chat, ["--wake", "--model", "m"])
+
+        assert result.exit_code == 0, result.output
+        change.assert_not_called()
+        said.assert_called_once()
+        assert said.call_args.args[0].startswith("Okay, I didn't do it")
 
     @pytest.mark.parametrize(("seconds", "wakes"), [(6.0, 2), (0.0, 3)])
     def test_wake_mode_continues_the_conversation(self, seconds, wakes) -> None:

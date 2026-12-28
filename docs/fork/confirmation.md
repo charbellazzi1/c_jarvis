@@ -14,7 +14,7 @@ not run until the user says yes.
 ## How it works
 
 Upstream already had `requires_confirmation`, but it asked on the keyboard with a technical message. We
-added three things.
+added four things.
 
 **1. Tools word their own question.** `BaseTool.confirmation_prompt(params)` returns the sentence to ask.
 If it raises `ValueError`, the call is rejected without asking, for example for a date in the past.
@@ -34,6 +34,10 @@ user's words. The executor passes them to the model, which can call the tool aga
 asks again. For a plain "no", another goodbye phrase or silence, the reply is empty and the model is only
 told that the user declined.
 
+**4. The program has the last word.** Told that the user refused, the model still sometimes said "I've
+cancelled it". So in voice mode `truthful_reply()` corrects the answer using what was really confirmed: if
+nothing was, Jarvis says "Okay, I didn't do it, because you didn't say yes."
+
 `Declined` is always false in an `if`, so code that expects a plain yes or no still treats it as a no. Keep
 it that way: returning the reply as a string would count as approval.
 
@@ -51,10 +55,10 @@ Build the question from the same values `execute()` will use, so what is read ou
 | Code | File |
 |---|---|
 | `BaseTool.confirmation_prompt()`, `Declined`, the check in `ToolExecutor.execute()` | [`tools/_stubs.py`](../../src/openjarvis/tools/_stubs.py) |
-| `confirm_by_voice()`, `_YES`, `_YES_NO_HINT` | [`cli/_voice_chat.py`](../../src/openjarvis/cli/_voice_chat.py) |
+| `confirm_by_voice()`, `truthful_reply()`, `_YES`, `_YES_NO_HINT` | [`cli/_voice_chat.py`](../../src/openjarvis/cli/_voice_chat.py) |
 | `_confirm()`, which picks voice or keyboard | [`cli/chat_cmd.py`](../../src/openjarvis/cli/chat_cmd.py) |
-| Example: `CalendarAddTool` | [`tools/calendar.py`](../../src/openjarvis/tools/calendar.py) |
-| Tests: `test_only_a_clear_yes_confirms_by_voice`, `test_event_is_saved_only_after_a_yes`, `test_an_answer_that_is_not_yes_reaches_the_model` | [`tests/cli/test_chat_cmd.py`](../../tests/cli/test_chat_cmd.py), [`tests/tools/test_calendar.py`](../../tests/tools/test_calendar.py) |
+| Examples: `CalendarAddTool`, `CalendarChangeTool` | [`tools/calendar.py`](../../src/openjarvis/tools/calendar.py) |
+| Tests: `test_only_a_clear_yes_confirms_by_voice`, `test_a_refused_action_is_never_reported_as_done`, `test_event_is_saved_only_after_a_yes`, `test_an_answer_that_is_not_yes_reaches_the_model` | [`tests/cli/test_chat_cmd.py`](../../tests/cli/test_chat_cmd.py), [`tests/tools/test_calendar.py`](../../tests/tools/test_calendar.py) |
 
 ## Limits
 

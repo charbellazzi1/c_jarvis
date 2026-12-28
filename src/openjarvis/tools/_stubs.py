@@ -437,7 +437,12 @@ class ToolExecutor:
                 )
             answer = self._confirm_callback(prompt)
             if not answer:
-                content = f"Tool '{tool_call.name}' execution denied by user."
+                # Spelled out, or models report the action as done.
+                content = (
+                    f"NOT DONE: tool '{tool_call.name}' execution denied by user, who"
+                    " did not say yes. Nothing was changed. Tell the user it was not"
+                    " done."
+                )
                 if reply := getattr(answer, "reply", ""):
                     content = (
                         f"Not done yet. Asked {prompt!r}, the user answered {reply!r}."

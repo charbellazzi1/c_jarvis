@@ -44,7 +44,7 @@ default_model = "gemini-3.5-flash-lite"   # needs GEMINI_API_KEY (or GOOGLE_API_
 default_agent = "orchestrator"            # the default agent, "simple", cannot use tools
 
 [tools]
-enabled = ["web_search", "timer", "email_draft", "unread_email", "calendar", "calendar_add", "forecast", "news"]
+enabled = ["web_search", "timer", "email_draft", "unread_email", "calendar", "calendar_add", "calendar_change", "forecast", "news"]
 
 [speech]
 model = "small"                           # Whisper size

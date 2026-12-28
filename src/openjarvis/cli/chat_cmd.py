@@ -22,6 +22,7 @@ from openjarvis.cli._voice_chat import (
     read_wake_input,
     record_voice,
     speak,
+    truthful_reply,
 )
 from openjarvis.core import voice_debug
 from openjarvis.core.config import load_config
@@ -271,6 +272,7 @@ def chat(
 
     # Resolve agent (optional)
     agent = None
+    voice_answers: list[bool | Declined] = []  # this turn's confirmations
     mcp_clients: list = []
     context = click.get_current_context()
     context.call_on_close(lambda: _close_mcp_clients(mcp_clients))
@@ -323,7 +325,11 @@ def chat(
                     def _confirm(prompt: str) -> bool | Declined:
                         with confirm_lock:
                             if voice_session is not None:
-                                return confirm_by_voice(prompt, console, voice_session)
+                                answer = confirm_by_voice(
+                                    prompt, console, voice_session
+                                )
+                                voice_answers.append(answer)
+                                return answer
                             return _confirm_typed(prompt)
 
                     def _confirm_typed(prompt: str) -> bool:
@@ -629,10 +635,12 @@ def chat(
                 for msg in history[:-1]:
                     if msg.role != Role.SYSTEM:
                         agent_context.conversation.add(msg)
+                voice_answers.clear()
                 response = agent.run(user_input, context=agent_context)
                 content = (
                     response.content if hasattr(response, "content") else str(response)
                 )
+                content = truthful_reply(content, voice_answers)
             else:
                 result = engine.generate(
                     generation_history,

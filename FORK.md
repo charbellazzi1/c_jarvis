@@ -23,7 +23,7 @@ The Python package, the `jarvis` command and the import paths are still named `o
 | [Spoken confirmation](docs/fork/confirmation.md) | Asks "yes or no?" aloud before a tool acts; understands corrections | [`_stubs.py`](src/openjarvis/tools/_stubs.py), [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py) |
 | [Timer](docs/fork/timer.md) | Countdown timers that ring on the computer | [`timer.py`](src/openjarvis/tools/timer.py) |
 | [Email](docs/fork/email.md) | Writes drafts, summarizes unread mail, finds one email | [`email_draft.py`](src/openjarvis/tools/email_draft.py), [`unread_email.py`](src/openjarvis/tools/unread_email.py) |
-| [Calendar](docs/fork/calendar.md) | Reads events, works out free time, adds events after a "yes" | [`calendar.py`](src/openjarvis/tools/calendar.py) |
+| [Calendar](docs/fork/calendar.md) | Reads events, works out free time, adds, moves and removes events after a "yes" | [`calendar.py`](src/openjarvis/tools/calendar.py) |
 | [Weather, news and briefing](docs/fork/weather-and-news.md) | Weather and headlines without API keys; a morning briefing | [`forecast.py`](src/openjarvis/tools/forecast.py), [`news.py`](src/openjarvis/tools/news.py) |
 | [Gemini errors](docs/fork/gemini-errors.md) | Retries when Google is busy; says failures aloud | [`cloud.py`](src/openjarvis/engine/cloud.py) |
 

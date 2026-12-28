@@ -40,6 +40,9 @@ _GOODBYES = frozenset(
     }
 )
 
+# Ignored before a goodbye, as in "Fine, thank you, Jarvis."
+_POLITE_STARTS = frozenset({"ok", "okay", "fine", "good", "great", "perfect"})
+
 _YES_NO_HINT = "Yes. Yeah. No."
 
 # The only answers that approve an action. Exact, so "yes but at two" is a no.
@@ -418,7 +421,8 @@ def record_voice(
         if text:
             console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(text)}")
             words = re.sub(r"[^\w\s]", "", text.lower()).split()
-            if len(words) > 1 and words[0] in ("ok", "okay"):
+            words = [word for word in words if word != "jarvis"]
+            while len(words) > 1 and words[0] in _POLITE_STARTS:
                 words = words[1:]
             if follow_up and " ".join(words) in _GOODBYES:
                 return None
@@ -451,6 +455,22 @@ def confirm_by_voice(
     if approved:
         return True
     return Declined(answer if isinstance(answer, str) else "")
+
+
+def truthful_reply(content: str, answers: list[bool | Declined]) -> str:
+    """Correct a reply using this turn's confirmation ``answers``.
+
+    Models sometimes say "I've cancelled it" about an action the user refused.
+    What was not confirmed did not happen, so that is said here, not by the model.
+    """
+    refused = any(not a and not getattr(a, "reply", "") for a in answers)
+    if refused and not any(answers):
+        return "Okay, I didn't do it, because you didn't say yes."
+    if refused:
+        return f"One of those was not confirmed, so I didn't do it. {content}"
+    if answers and not answers[-1]:  # the user said something else instead
+        return f"I haven't done that. {content}"
+    return content
 
 
 def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
