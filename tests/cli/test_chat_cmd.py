@@ -272,6 +272,7 @@ class TestVoiceInput:
         [
             (b"wav", "What did Sara say?", "What did Sara say?"),
             (b"wav", "That's all.", None),
+            (b"wav", "Okay, that's it for now.", None),
             (b"", "invented words", None),
         ],
     )
@@ -312,7 +313,10 @@ class TestVoiceInput:
             patch("openjarvis.cli._voice_chat.record_voice", return_value=answer),
         ):
             session = VoiceSession(JarvisConfig())
-            assert confirm_by_voice("Add Lunch?", MagicMock(), session) is approved
+            result = confirm_by_voice("Add Lunch?", MagicMock(), session)
+        assert bool(result) is approved
+        if not approved:
+            assert result.reply == (answer if isinstance(answer, str) else "")
         assert said.call_args.args[0].startswith("Add Lunch?")
 
     @pytest.mark.parametrize(("seconds", "wakes"), [(6.0, 2), (0.0, 3)])

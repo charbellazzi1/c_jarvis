@@ -11,7 +11,7 @@ import pytest
 
 from openjarvis.core.types import ToolCall
 from openjarvis.tools import calendar
-from openjarvis.tools._stubs import ToolExecutor
+from openjarvis.tools._stubs import Declined, ToolExecutor
 from openjarvis.tools.calendar import CalendarAddTool, CalendarTool
 from openjarvis.tools.unread_email import _Account
 
@@ -81,6 +81,8 @@ def http(monkeypatch):
             data = {"value": [{"id": "x", "name": "Work"}]}
         return MagicMock(json=lambda: data)
 
+    now = datetime(2026, 12, 28, 16, 40).astimezone()
+    monkeypatch.setattr(calendar, "_now", lambda: now)
     fake = MagicMock()
     fake.get.side_effect = get
     monkeypatch.setattr(calendar, "httpx", fake)
@@ -95,10 +97,37 @@ def test_events_are_merged_in_local_time(http):
     assert result.content.splitlines() == [
         "3 events, Tuesday 29 December 2026:",
         "- Mon 28 Dec to Wed 30 Dec, all day | Trip | Calendar: Mine",
-        "- Tue 29 Dec 09:00 to 09:15 | Standup | Calendar: Work",
-        "- Tue 29 Dec 10:00 to 11:00 | Dentist | At: Jounieh | Calendar: Mine",
+        "- Tue 29 Dec 9 AM to 9:15 AM | Standup | Calendar: Work",
+        "- Tue 29 Dec 10 AM to 11 AM | Dentist | At: Jounieh | Calendar: Mine",
+        "Free Tue 29 Dec: 12 AM to 9 AM, 9:15 AM to 10 AM, 11 AM to midnight",
     ]
     assert {call[0] for call in http.method_calls} == {"get"}  # never writes
+
+
+def test_free_time_starts_now_and_handles_overlaps(http):
+    def event(start, end, all_day=False):
+        times = [datetime(2026, 12, *t).astimezone() for t in (start, end)]
+        return calendar._Event(*times, all_day, "x", "", "")
+
+    start, end = (datetime(2026, 12, d).astimezone() for d in (28, 30))
+    events = [
+        event((28, 0, 0), (28, 7, 30)),  # over
+        event((28, 0, 0), (29, 0, 0), all_day=True),  # a holiday is not busy
+        event((28, 18, 30), (28, 20, 30)),
+        event((28, 19, 0), (28, 19, 30)),  # inside the previous one
+        event((28, 23, 0), (29, 7, 0)),  # past midnight
+    ]
+    assert calendar._free_times(events, start, end) == [
+        "Free Mon 28 Dec: now to 6:30 PM, 8:30 PM to 11 PM",
+        "Free Tue 29 Dec: 7 AM to midnight",
+    ]
+
+
+def test_an_answer_that_is_not_yes_reaches_the_model(http):
+    lunch = {"title": "Lunch", "start": "2099-01-02T13:00"}
+    result, _ = _add(http, Declined("No, until three."), **lunch)
+    http.post.assert_not_called()
+    assert not result.success and "No, until three." in result.content
 
 
 def test_broken_account_is_reported_not_hidden(http, monkeypatch):

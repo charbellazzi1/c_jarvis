@@ -12,6 +12,7 @@ from typing import Any, Optional
 from rich.markup import escape
 
 from openjarvis.core import voice_debug
+from openjarvis.tools._stubs import Declined
 
 logger = logging.getLogger(__name__)
 
@@ -28,15 +29,13 @@ _GOODBYES = frozenset(
         "no thank you",
         "no thanks",
         "nothing",
-        "ok thank you",
-        "ok thanks",
-        "okay thank you",
-        "okay thanks",
         "stop",
         "thank you",
         "thanks",
         "thats all",
+        "thats all for now",
         "thats it",
+        "thats it for now",
         "you",
     }
 )
@@ -419,6 +418,8 @@ def record_voice(
         if text:
             console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(text)}")
             words = re.sub(r"[^\w\s]", "", text.lower()).split()
+            if len(words) > 1 and words[0] in ("ok", "okay"):
+                words = words[1:]
             if follow_up and " ".join(words) in _GOODBYES:
                 return None
             return text
@@ -432,8 +433,14 @@ def record_voice(
         return None
 
 
-def confirm_by_voice(prompt: str, console: Any, session: VoiceSession) -> bool:
-    """Ask ``prompt`` aloud. Only a clear yes counts; anything else is a no."""
+def confirm_by_voice(
+    prompt: str, console: Any, session: VoiceSession
+) -> bool | Declined:
+    """Ask ``prompt`` aloud. Only a clear yes approves.
+
+    Any other answer comes back as Declined with the user's words, so that
+    "no, until eight" can correct the request instead of just ending it.
+    """
     console.print(f"[yellow]Confirm:[/yellow] {_terminal_safe_text(prompt)}")
     speak(f"{prompt} Yes or no?", console, session)
     # The usual hint words can turn a short "yeah" into something else.
@@ -441,7 +448,9 @@ def confirm_by_voice(prompt: str, console: Any, session: VoiceSession) -> bool:
     words = re.sub(r"[^\w\s]", "", answer.lower()) if isinstance(answer, str) else ""
     approved = " ".join(w for w in words.split() if w != "jarvis") in _YES
     voice_debug.emit("tool", "confirm", text=prompt, approved=approved)
-    return approved
+    if approved:
+        return True
+    return Declined(answer if isinstance(answer, str) else "")
 
 
 def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:

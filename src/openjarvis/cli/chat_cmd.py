@@ -28,6 +28,7 @@ from openjarvis.core.config import load_config
 from openjarvis.core.events import EventBus
 from openjarvis.core.types import Message, Role
 from openjarvis.memory import publish_completed_exchange
+from openjarvis.tools._stubs import Declined
 
 logger = logging.getLogger(__name__)
 
@@ -319,7 +320,7 @@ def chat(
                     # Tools can run in parallel, but only one may ask at a time.
                     confirm_lock = threading.Lock()
 
-                    def _confirm(prompt: str) -> bool:
+                    def _confirm(prompt: str) -> bool | Declined:
                         with confirm_lock:
                             if voice_session is not None:
                                 return confirm_by_voice(prompt, console, voice_session)
@@ -668,11 +669,13 @@ def chat(
                 assert voice_session is not None
                 # Without this, a failure is just silence. A tool may already have
                 # done its job, so only claim that the answer is missing.
-                reason = (
-                    "the AI service is too busy right now"
-                    if "503" in str(exc)
-                    else "something went wrong"
-                )
+                error = str(exc)
+                if "503" in error:
+                    reason = "the AI service is too busy right now"
+                elif "429" in error:
+                    reason = "I reached the AI service's usage limit"
+                else:
+                    reason = "something went wrong"
                 barged_in = speak(
                     f"Sorry, {reason}, so I couldn't finish my answer.",
                     console,

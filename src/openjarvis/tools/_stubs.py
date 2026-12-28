@@ -132,6 +132,19 @@ class ToolSpec:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(slots=True, frozen=True)
+class Declined:
+    """A confirmation answer that is not a yes, with what the user said instead.
+
+    Always falsy, so code that only expects a bool still treats it as a no.
+    """
+
+    reply: str = ""
+
+    def __bool__(self) -> bool:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # BaseTool ABC
 # ---------------------------------------------------------------------------
@@ -422,11 +435,18 @@ class ToolExecutor:
                 return ToolResult(
                     tool_name=tool_call.name, content=f"Error: {exc}", success=False
                 )
-            if not self._confirm_callback(prompt):
+            answer = self._confirm_callback(prompt)
+            if not answer:
+                content = f"Tool '{tool_call.name}' execution denied by user."
+                if reply := getattr(answer, "reply", ""):
+                    content = (
+                        f"Not done yet. Asked {prompt!r}, the user answered {reply!r}."
+                        " If that corrects the request, call the tool again now with"
+                        " the correction; they will be asked to confirm again."
+                        " Otherwise do what they said instead."
+                    )
                 return ToolResult(
-                    tool_name=tool_call.name,
-                    content=f"Tool '{tool_call.name}' execution denied by user.",
-                    success=False,
+                    tool_name=tool_call.name, content=content, success=False
                 )
 
         # Emit start event. ``agent`` carries the managed-agent UUID so the
