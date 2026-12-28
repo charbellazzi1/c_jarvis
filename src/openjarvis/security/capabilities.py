@@ -246,6 +246,7 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "browser_screenshot": [Capability.NETWORK_FETCH],
     "browser_type": [Capability.NETWORK_FETCH],
     "calculator": [],
+    "calendar": [Capability.NETWORK_FETCH],
     "calendar_search": [Capability.FILE_READ],
     "calendar_upcoming": [Capability.FILE_READ],
     "cancel_scheduled_task": [Capability.SCHEDULE_CREATE],
@@ -258,6 +259,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "db_query": [Capability.CODE_EXECUTE],
     "digest_collect": [Capability.MEMORY_READ, Capability.NETWORK_FETCH],
     "docker_shell_exec": [Capability.CODE_EXECUTE],
+    # Reads the contacts file and opens a compose page in the browser.
+    "email_draft": [Capability.FILE_READ, Capability.NETWORK_FETCH],
     "execute_pending_actions": [
         Capability.SYSTEM_ADMIN,
         Capability.CHANNEL_SEND,
@@ -300,6 +303,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "skill_manage": [Capability.FILE_READ, Capability.FILE_WRITE],
     "text_to_speech": [Capability.NETWORK_FETCH, Capability.FILE_WRITE],
     "think": [],
+    "timer": [Capability.SCHEDULE_CREATE],
+    "unread_email": [Capability.NETWORK_FETCH],
     "user_profile_manage": [Capability.FILE_READ, Capability.FILE_WRITE],
     "web_search": [Capability.NETWORK_FETCH],
 }
