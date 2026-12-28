@@ -31,7 +31,7 @@ def accounts(monkeypatch):
 
 
 def test_accounts_are_combined_and_can_be_picked(accounts, monkeypatch):
-    def reader(token, address, days, limit):
+    def reader(token, address, days, limit, search):
         return 12, [_Mail(_WHEN, "Ana", f"To {address}", "Hello")]
 
     monkeypatch.setattr(
@@ -69,15 +69,37 @@ def test_gmail_is_opened_read_only(monkeypatch):
     connect = MagicMock(return_value=imap)
     monkeypatch.setattr(unread_email.imaplib, "IMAP4_SSL", connect)
 
-    total, mails = unread_email._gmail("token", "me@gmail.com", 2, 1)
+    total, mails = unread_email._gmail("token", "me@gmail.com", 2, 1, "")
 
     tls = connect.call_args.kwargs["ssl_context"]
     assert tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED
     assert total == 3
-    assert (mails[0].sender, mails[0].preview) == ("René", "Noon & pizza?")
+    assert (mails[0].sender, mails[0].text) == ("René", "Noon & pizza?")
     imap.select.assert_called_once_with("INBOX", readonly=True)
     assert imap.uid.call_args.args[:2] == ("FETCH", "3")  # newest only
     assert "BODY.PEEK[" in imap.uid.call_args.args[2]
+
+
+def test_gmail_searches_on_the_server(monkeypatch):
+    imap = MagicMock()
+    imap.__enter__.return_value = imap
+    # Everything unread, then no email with both words, then one with either.
+    hits, queries = iter([b"1 2 3 4", b"", b"2"]), []
+
+    def uid(command, *args):
+        if command == "SEARCH":
+            queries.append(imap.literal.decode())
+            return "OK", [next(hits)]
+        return "OK", [(b"2 (UID 2 BODY[]<0> {9}", _RAW), b")"]
+
+    imap.uid.side_effect = uid
+    monkeypatch.setattr(unread_email.imaplib, "IMAP4_SSL", lambda *a, **k: imap)
+
+    total, _ = unread_email._gmail("t", "me@gmail.com", 14, 25, 'René" lunch')
+
+    assert total == 4
+    assert queries[1].endswith(" rené lunch") and queries[2].endswith(" {rené lunch}")
+    assert imap.uid.call_args.args[1] == "2"
 
 
 def test_outlook_only_issues_a_get(monkeypatch):
@@ -89,9 +111,28 @@ def test_outlook_only_issues_a_get(monkeypatch):
         ],
     }
     monkeypatch.setattr(unread_email, "httpx", http)
-    total, mails = unread_email._outlook("token", "", 2, 10)
+    total, mails = unread_email._outlook("token", "", 2, 10, "")
     assert total == 7 and mails[0].subject == "(no subject)"
     assert [call[0] for call in http.method_calls] == ["get"]
+
+
+def test_search_returns_the_text_of_the_matching_email(accounts, monkeypatch):
+    long = "word " * 200
+    mails = [
+        _Mail(_WHEN, "Shop", "Sale", "Sara likes this contract"),
+        _Mail(_WHEN, "Sara Khoury", "Contract draft", f"{long}the end"),
+    ]
+    monkeypatch.setattr(
+        unread_email,
+        "_READERS",
+        {"ms_graph": lambda *args: (2, mails), "google": lambda *args: (0, [])},
+    )
+    tool = UnreadEmailTool()
+    found = tool.execute(search="Sara contract").content
+    assert "the end" in found and "Sale" not in found
+    assert "the end" not in tool.execute().content  # summaries stay short
+    missed = tool.execute(search="Zoe").content
+    assert "none matching 'Zoe'" in missed and "Sara Khoury" in missed
 
 
 def test_bad_numbers_and_missing_desktop_service_are_reported(monkeypatch):
