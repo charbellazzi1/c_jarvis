@@ -451,7 +451,7 @@ class CloudEngine(InferenceEngine):
             try:
                 from google import genai
 
-                # Overloads (503) are common and usually pass within seconds.
+                # Overloads (503) and per-minute limits (429) often pass in seconds.
                 self._google_client = genai.Client(
                     api_key=gemini_key,
                     http_options={
@@ -459,7 +459,7 @@ class CloudEngine(InferenceEngine):
                             "attempts": 4,
                             "initial_delay": 1.0,
                             "max_delay": 4.0,
-                            "http_status_codes": [500, 502, 503, 504],
+                            "http_status_codes": [429, 500, 502, 503, 504],
                         }
                     },
                 )

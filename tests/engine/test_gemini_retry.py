@@ -12,8 +12,8 @@ from openjarvis.core.types import Message, Role
 from openjarvis.engine.cloud import CloudEngine
 
 
-@pytest.mark.parametrize(("status", "requests"), [(503, 2), (400, 1)])
-def test_only_overloads_are_retried(monkeypatch, status, requests):
+@pytest.mark.parametrize(("status", "requests"), [(503, 2), (429, 2), (400, 1)])
+def test_only_temporary_errors_are_retried(monkeypatch, status, requests):
     pytest.importorskip("google.genai")
     seen = []
 
@@ -42,7 +42,7 @@ def test_only_overloads_are_retried(monkeypatch, status, requests):
         monkeypatch.setenv("GEMINI_API_KEY", "test")
         ask = [Message(role=Role.USER, content="hello")]
         engine = CloudEngine()
-        if status == 503:
+        if requests == 2:
             assert engine.generate(ask, model="gemini-test")["content"] == "hi"
         else:
             with pytest.raises(Exception, match="400"):
