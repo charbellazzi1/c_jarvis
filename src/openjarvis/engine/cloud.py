@@ -451,7 +451,18 @@ class CloudEngine(InferenceEngine):
             try:
                 from google import genai
 
-                self._google_client = genai.Client(api_key=gemini_key)
+                # Overloads (503) are common and usually pass within seconds.
+                self._google_client = genai.Client(
+                    api_key=gemini_key,
+                    http_options={
+                        "retry_options": {
+                            "attempts": 4,
+                            "initial_delay": 1.0,
+                            "max_delay": 4.0,
+                            "http_status_codes": [500, 502, 503, 504],
+                        }
+                    },
+                )
             except ImportError:
                 pass
         openrouter_key = os.environ.get("OPENROUTER_API_KEY")
