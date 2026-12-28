@@ -143,6 +143,10 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/open-jarvis/OpenJarvis
 
+# For developers reading the repository; these pages link to source files.
+exclude_docs: |
+  /fork/
+
 nav:
   - Home: index.md
   - Getting Started:
