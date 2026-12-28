@@ -17,6 +17,7 @@ _BUILTIN_TOOL_MODULES = (
     "think",
     "timer",
     "email_draft",
+    "unread_email",
     "retrieval",
     "llm_tool",
     "file_read",
