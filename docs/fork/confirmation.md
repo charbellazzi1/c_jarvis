@@ -21,14 +21,18 @@ If it raises `ValueError`, the call is rejected without asking, for example for 
 
 **2. Voice mode asks aloud.** `confirm_by_voice()` speaks the question and records the answer.
 
-- Only an answer that exactly matches the `_YES` list approves. Silence, noise and "yes, but at two" do
+- Only an answer that exactly matches the `_YES` list approves, ignoring capitals, punctuation and the word
+  "Jarvis". Silence, noise and "yes, but at two" do
   not.
 - It uses its own hint words (`_YES_NO_HINT`), because the usual ones garbled short answers.
+- It waits `follow_up_seconds` for an answer, or 6 seconds if that is 0.
 - Only one question is asked at a time, even when tools run in parallel.
 - Typed chat still asks on the keyboard.
 
-**3. Corrections are used.** Any other answer returns `Declined(reply="...")` with the user's words. The
-executor passes them to the model, which can call the tool again with the change. That asks again.
+**3. Corrections are used.** An answer such as "No, make it two hours" returns `Declined(reply="...")` with the
+user's words. The executor passes them to the model, which can call the tool again with the change. That
+asks again. For a plain "no", another goodbye phrase or silence, the reply is empty and the model is only
+told that the user declined.
 
 `Declined` is always false in an `if`, so code that expects a plain yes or no still treats it as a no. Keep
 it that way: returning the reply as a string would count as approval.

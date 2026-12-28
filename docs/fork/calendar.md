@@ -19,7 +19,8 @@ default 1).
 
 ## `calendar_add`: add an event
 
-"Add lunch with Marc on Friday at one." Arguments: `title`, `start`, and optionally `minutes` (default 60),
+"Add lunch with Marc on Friday at one." Arguments: `title`, `start`, and optionally `minutes` (default 60, at
+most 1440),
 `place` and `account` (`google` by default, or `outlook`). A `start` without a time makes an all-day event.
 
 1. `_parse_new_event()` checks the details. A missing title or a past date is rejected without asking.
@@ -30,7 +31,7 @@ default 1).
 It reports exactly what happened. If the connection drops while saving, it says the event *may or may not*
 have been saved, and tells the model not to try again, so that it is not added twice.
 
-It never invites other people.
+It always uses your main calendar in that account, and never invites other people.
 
 ## Where
 

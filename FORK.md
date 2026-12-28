@@ -34,7 +34,7 @@ microphone
   → wake word            wait_for_wake_word()      speech/voice_io.py
   → record until quiet   record_until_silence()    speech/voice_io.py
   → speech to text       faster-whisper            (upstream)
-  → agent and model      OrchestratorAgent         (upstream)
+  → agent and model      OrchestratorAgent         (upstream; must be set in the config)
       ⇄ tools            tools/*.py                may ask "yes or no?" first
   → plain words          _speakable()              cli/_voice_chat.py
   → text to speech       kokoro_onnx               speech/kokoro_onnx_tts.py
@@ -45,11 +45,12 @@ The loop that ties it together is in [`chat_cmd.py`](src/openjarvis/cli/chat_cmd
 
 ## Upstream files we changed
 
-Useful when merging a newer OpenJarvis. Every other file we touched in `src/` is new.
+Useful when merging a newer OpenJarvis. Every other file we added is new.
 
 | File | What changed |
 |---|---|
 | `pyproject.toml`, `uv.lock` | `voice-lite` extra; drops `tflite-runtime` |
+| `README.md`, `mkdocs.yml` | Link to this file; keeps `docs/fork/` out of the website |
 | `src/openjarvis/cli/chat_cmd.py` | `--wake`, `--debug`, spoken confirmation, follow-ups, spoken errors |
 | `src/openjarvis/cli/_voice_chat.py` | Wake word, follow-ups, confirmation, plain-word speech, interrupting |
 | `src/openjarvis/speech/voice_io.py` | Voice detection, wake word listening |
@@ -63,12 +64,14 @@ Useful when merging a newer OpenJarvis. Every other file we touched in `src/` is
 
 ## Rules to keep when changing things
 
-- **Reading is separate from acting.** `unread_email` and `calendar` only read. Anything that changes
-  something for the user needs [spoken confirmation](docs/fork/confirmation.md).
+- **Reading is separate from acting.** `unread_email` and `calendar` only read. A tool that saves, sends or
+  deletes something outside Jarvis needs [spoken confirmation](docs/fork/confirmation.md). `timer` and
+  `email_draft` do not ask, on purpose: a timer is easy to cancel, and a draft is only opened, not sent.
 - **Tools must not claim what they did not do.** Without a real tool, the model said it had set a timer.
   Tool results and descriptions say plainly what was and was not saved.
 - **Text from outside is untrusted.** Emails, invitations and headlines are written by strangers. Those
-  tools set `is_local = False`, so their output is scanned for prompt injection.
+  tools set `is_local = False`, so their output is scanned for prompt injection. Suspicious text is not
+  blocked: it reaches the model wrapped in a warning.
 - **Behavior goes in the config**, not in the code, when a user may want to change it.
 
 ## Adding a tool
@@ -78,13 +81,14 @@ Useful when merging a newer OpenJarvis. Every other file we touched in `src/` is
 2. Add the module to `_BUILTIN_TOOL_MODULES` in [`tools/__init__.py`](src/openjarvis/tools/__init__.py).
 3. Add it to `DEFAULT_TOOL_CAPABILITIES` in
    [`security/capabilities.py`](src/openjarvis/security/capabilities.py). A test fails if you forget.
-4. If it changes something, set `requires_confirmation=True` and write `confirmation_prompt()`.
+4. If it saves, sends or deletes something outside Jarvis, set `requires_confirmation=True` and write `confirmation_prompt()`.
 5. Turn it on in `~/.openjarvis/config.toml`, under `[tools] enabled`, and restart Jarvis.
 6. Add tests in `tests/tools/`, and a row and a page here.
 
 ## Running the tests
 
 ```bash
+uv sync --inexact --extra dev      # once, installs pytest and ruff
 uv run pytest tests/ -q -m "not live and not cloud and not hub"
 uv run ruff check src/ tests/
 ```

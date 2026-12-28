@@ -8,13 +8,14 @@ How to run the voice assistant the way we use it. Built and tried on Ubuntu with
 
 ```bash
 sudo apt install libportaudio2          # microphone and speakers
-uv sync --inexact --extra speech --extra voice-lite
+uv sync --inexact --extra speech --extra voice-lite --extra inference-google
 ```
 
-Use `--inexact`, or `uv` removes packages that other extras installed.
+Use `--inexact`, or `uv` removes packages that other extras installed. `inference-google` is the Gemini
+library: without it, Gemini is unavailable even with a key.
 
-`voice-lite` is our extra in [`pyproject.toml`](../../pyproject.toml): openWakeWord, onnxruntime and
-kokoro-onnx, **without PyTorch**. openWakeWord asks for `tflite-runtime`, which has no build for Python
+`voice-lite` is our extra in [`pyproject.toml`](../../pyproject.toml): openWakeWord, onnxruntime,
+kokoro-onnx and the audio libraries, **without PyTorch**. openWakeWord asks for `tflite-runtime`, which has no build for Python
 3.13, so `[tool.uv] override-dependencies` drops it. We only use its ONNX models.
 
 Then download the two voice files (about 115 MB). They are not fetched automatically:
@@ -26,7 +27,9 @@ curl -L --create-dirs -o $DIR/kokoro-v1.0.int8.onnx $BASE/kokoro-v1.0.int8.onnx
 curl -L --create-dirs -o $DIR/voices-v1.0.bin $BASE/voices-v1.0.bin
 ```
 
-The wake word and Whisper models download themselves on first use.
+The wake word and Whisper models download themselves on first use. **Restart Jarvis after the first
+`--wake` run**: the voice detector is part of that download, and it may be looked for before it arrives
+([Listening](listening.md#knowing-when-you-stop-talking)).
 
 ## Settings
 
@@ -37,7 +40,7 @@ In `~/.openjarvis/config.toml`. Jarvis reads it only when it starts.
 default = "cloud"
 
 [intelligence]
-default_model = "gemini-3.5-flash-lite"   # needs GEMINI_API_KEY in the environment
+default_model = "gemini-3.5-flash-lite"   # needs GEMINI_API_KEY (or GOOGLE_API_KEY) set
 
 [agent]
 default_agent = "orchestrator"            # the default agent, "simple", cannot use tools

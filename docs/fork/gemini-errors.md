@@ -18,8 +18,8 @@ spoken question can use several. A per-minute limit may clear in time; a daily o
 ## Saying it aloud
 
 A failure used to be silent in voice mode. Now `chat_cmd.py` says "Sorry, the AI service is too busy right
-now, so I couldn't finish my answer", with other wording for a usage limit or another error. Then it
-listens for a follow-up, so you can just ask again.
+now, so I couldn't finish my answer", with other wording for a usage limit or another error. In
+`--wake` mode with follow-ups on, it then keeps listening, so you can just ask again.
 
 It only says the *answer* is missing, because a tool may already have done its job.
 
@@ -33,5 +33,5 @@ It only says the *answer* is missing, because a tool may already have done its j
 
 ## Limits
 
-- Retries cover Gemini only, not the other cloud providers.
+- These retry settings apply to Gemini only. Other providers keep their own library's defaults.
 - There is no backup model yet. A local Qwen model is planned.

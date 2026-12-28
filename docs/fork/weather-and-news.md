@@ -10,8 +10,8 @@ slow or failed. These two tools use free sources that need no key or account.
 "Will it rain tomorrow?" Arguments: `location` ("City, Country") and `days` (1 to 7, default 2).
 
 - [Open-Meteo](https://open-meteo.com) finds the place, then gives the current weather and daily forecast.
-- If a country is given, the place must be in it. It returns an error rather than the weather of a town
-  with the same name elsewhere.
+- If a country or region is given, the place must match it. Otherwise it returns an error rather than the
+  weather of a town with the same name elsewhere.
 - `_SKY` turns weather codes into words.
 
 Upstream's `get_weather` still exists. It needs an OpenWeatherMap key.

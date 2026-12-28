@@ -10,9 +10,13 @@ Changes that make recording and speech recognition work in a real, noisy room.
 around 2000, so every recording ran to the 30-second maximum.
 
 **Fix.** `record_until_silence()` now asks a voice detector (Silero) whether someone is *speaking*, instead
-of how loud it is. The detector comes with openWakeWord, so there is nothing more to install. A sound
+of how loud it is. A sound
 counts as speech at a probability of 0.6 or more (`_SPEECH_PROBABILITY`). Without the detector, it falls
 back to loudness.
+
+The detector's model file is downloaded with the wake word models, the first time `--wake` runs. Until it is
+there, recording uses loudness, and a failed load is remembered until Jarvis restarts. So restart after the
+first `--wake` run. With only `--voice`, the file is never downloaded.
 
 If nobody speaks, the function returns empty audio and nothing is transcribed, because Whisper tends to
 invent words from noise.

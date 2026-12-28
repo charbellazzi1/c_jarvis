@@ -26,9 +26,9 @@ address is missing.
 | Argument | Meaning |
 |---|---|
 | `account` | `outlook`, `gmail` or part of an address. Default: all |
-| `search` | Find one email by sender or subject, and return its text |
+| `search` | Find an email by words from its sender, subject or text, and return its text. Words of one or two letters are ignored |
 | `days` | How far back, 1 to 30. Default 2, or 14 with `search` |
-| `max_results` | Emails per account, 1 to 25. Default 10 |
+| `max_results` | Emails per account, 1 to 25. Default 10. Ignored with `search` |
 
 A summary gets the first 200 characters of each email. A `search` gets up to 3000 characters of at most 3
 matching emails per account.
@@ -44,6 +44,7 @@ which Microsoft no longer accepts.
 | How | Microsoft Graph, `GET` only | IMAP, opened read-only |
 | Which mail | Inbox | Inbox, Primary category |
 | Search | Done here, over the newest 25 emails | Done by Gmail, so only matches are downloaded |
+| Nothing matches | Lists the newest emails, up to 25 | Lists the newest emails, up to 10 |
 
 **Safety:**
 
@@ -66,5 +67,6 @@ which Microsoft no longer accepts.
 
 - Needs GNOME and `busctl`, so `unread_email` works on Linux only.
 - Only *unread* mail. Once you open an email, Jarvis cannot find it.
-- A draft travels in a link: at most 8000 characters, and it stays in the browser history.
+- A draft travels in a link, which stays in the browser history. The link can have 8000 characters, but
+  spaces and accented letters take several each, and Arabic letters six, so the email itself must be shorter.
 - With a cloud model, the email text goes to that provider ([Privacy](setup.md#privacy)).

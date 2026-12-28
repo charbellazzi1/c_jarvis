@@ -10,9 +10,11 @@ microphone and a log per turn. If port 8765 is taken, it uses another one and pr
 - Wake word score, including near misses (a peak of at least 0.2 that stayed under the threshold)
 - Why a recording stopped, and the recording itself, to play back
 - What Whisper heard, and how long it took
-- The exact prompt sent to the model, its reply and the tokens used
-- Every tool call with its arguments, result and time
-- Confirmation questions and whether they were approved
+- The prompt, the model's reply and the tokens used. This is the prompt **before** the security layer hides
+  email addresses and secrets, so the model may receive less than the page shows
+- Every tool that ran, with its arguments, result and time
+- Confirmation questions and whether they were approved. A call rejected before asking shows up only in the
+  next prompt
 - Anything the security layer blocked
 - Errors at any step
 
@@ -31,7 +33,7 @@ voice_debug.emit("tool", "done", ms=120, tool="timer", result="...")
   OpenJarvis's event bus for tool and security events.
 - The page asks `/events?after=<id>` for new steps, and `/audio/<id>` for a recording.
 - Everything stays in memory: the last 5000 events and 30 recordings. Closing Jarvis clears it.
-- An error inside the debug code is logged and ignored. It never breaks the conversation.
+- Errors inside `emit()` are logged and ignored, so that debugging does not break the conversation.
 
 To add a step, call `emit(stage, event, ...)`. To give it a readable sentence on the page, add a `case` in
 `voice_debug.html`.

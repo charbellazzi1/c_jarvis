@@ -26,15 +26,17 @@ would trigger it again.
 | A reply just finished | `record_voice(follow_up=True)` |
 | Otherwise | `read_wake_input()`: wait for the wake word, then record |
 
-**Goodbyes.** `_GOODBYES` lists short phrases that end the conversation. Punctuation and a leading "okay"
+**Goodbyes.** `_GOODBYES` lists short phrases that end the conversation, but do not quit Jarvis. They count
+only while it is listening for a follow-up. Punctuation and a leading "okay"
 are ignored, but the rest must match exactly, so "no, what about Friday?" is still a question. Whisper
 also tends to hear "you" and "thank you" in plain noise, and the list catches those too.
 
 **Barge-in.** While a reply plays, `_watch_for_barge_in()` listens on a second thread and stops playback
 if it hears the wake word.
 
-**Warm-up.** Loading the speech models can take many seconds. `VoiceSession.warm_up()` loads them in the
-background at startup, so the first request is not delayed or cut off.
+**Warm-up.** Loading the speech models can take many seconds. Upstream's `VoiceSession.warm_up()` loads them in
+the background at startup. We made it always run in wake mode and also load the voice detector. The wake
+word model is separate: it loads just before the first wait.
 
 ## Where
 
@@ -53,4 +55,6 @@ Settings: `wake_model`, `wake_threshold`, `barge_in`, `follow_up_seconds` ([Setu
   be found or trained, then set as `wake_model`.
 - The ready-made model is for non-commercial use only.
 - A TV or another person talking during the 6 seconds can be taken as a follow-up.
+- In `--wake` mode you cannot type, so slash commands do not work. Stop it with Ctrl-C.
+- A microphone or wake word model error ends the whole chat.
 - Goodbyes that are not in the list, such as "Fine. Thank you, Jarvis.", are answered instead.
