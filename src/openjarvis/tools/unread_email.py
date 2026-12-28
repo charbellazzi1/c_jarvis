@@ -78,7 +78,8 @@ def _goa(path: str, interface: str, method: str) -> Any:
     return json.loads(done.stdout)["data"]
 
 
-def _list_accounts() -> list[_Account]:
+def _list_accounts(service: str = "Mail") -> list[_Account]:
+    """Return the accounts with ``service`` ("Mail" or "Calendar") turned on."""
     objects = _goa(
         "/org/gnome/OnlineAccounts",
         "org.freedesktop.DBus.ObjectManager",
@@ -87,10 +88,12 @@ def _list_accounts() -> list[_Account]:
     accounts = []
     for path, interfaces in objects.items():
         entry = interfaces.get(f"{_GOA}.Account")
-        if entry is None or f"{_GOA}.Mail" not in interfaces:
+        if entry is None or f"{_GOA}.{service}" not in interfaces:
             continue
         info = {key: value["data"] for key, value in entry.items()}
-        if info.get("ProviderType") in _PROVIDERS and not info.get("MailDisabled"):
+        if info.get("ProviderType") in _PROVIDERS and not info.get(
+            f"{service}Disabled"
+        ):
             address = info.get("PresentationIdentity") or info.get("Identity", "")
             accounts.append(_Account(info["ProviderType"], address, path))
     return accounts
