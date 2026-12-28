@@ -18,6 +18,7 @@ from openjarvis.cli._voice_chat import (
     VOICE_EXIT,
     VoiceSession,
     confirm_by_voice,
+    hold_wake_lock,
     read_voice_input,
     read_wake_input,
     record_voice,
@@ -181,6 +182,16 @@ def chat(
     """
     console = Console(stderr=True)
     voice_mode = voice_mode or wake_mode
+    if wake_mode:
+        wake_lock = hold_wake_lock()
+        if wake_lock is None:
+            console.print(
+                "[yellow]Jarvis is already listening.[/yellow] Stop the other one"
+                " first. If it was started at login:"
+                " systemctl --user stop jarvis-voice"
+            )
+            sys.exit(1)
+        click.get_current_context().call_on_close(wake_lock.close)
 
     config = load_config()
     bus = EventBus(record_history=False)

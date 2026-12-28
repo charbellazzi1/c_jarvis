@@ -36,7 +36,8 @@ if it hears the wake word.
 
 **Warm-up.** Loading the speech models can take many seconds. Upstream's `VoiceSession.warm_up()` loads them in
 the background at startup. We made it always run in wake mode and also load the voice detector. The wake
-word model is separate: it loads just before the first wait.
+word model is separate: it loads just before the first wait. Both use openWakeWord, which breaks when two
+threads import it at once, so `_openwakeword_lock` in `voice_io.py` makes them take turns.
 
 ## Where
 

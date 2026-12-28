@@ -22,6 +22,7 @@ from openjarvis.cli._voice_chat import (
     VOICE_EXIT,
     VoiceSession,
     confirm_by_voice,
+    hold_wake_lock,
     read_wake_input,
     record_voice,
     speak,
@@ -229,6 +230,14 @@ class TestVoiceInput:
         assert wait.call_count == waits
         speak.assert_called_once()
         assert speak.call_args.args[0] == "Reminder: call Marc."
+
+    def test_only_one_jarvis_listens(self) -> None:
+        with hold_wake_lock():
+            result = CliRunner().invoke(chat, ["--wake"])
+            assert result.exit_code == 1
+            assert "already listening" in result.output
+        with hold_wake_lock() as lock:  # free again once the first one ended
+            assert lock is not None
 
     def test_missing_wake_model_ends_voice_session(self) -> None:
         console = MagicMock()

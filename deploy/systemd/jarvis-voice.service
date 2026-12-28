@@ -1,0 +1,25 @@
+# Starts the voice assistant at login, for one user (not system-wide).
+# Install: see docs/fork/autostart.md, which replaces @REPO@.
+[Unit]
+Description=Jarvis voice assistant
+After=graphical-session.target pipewire.service wireplumber.service
+PartOf=graphical-session.target
+# Keep trying, e.g. until a microphone is plugged in.
+StartLimitIntervalSec=0
+
+[Service]
+# An interactive shell, because API keys are often only set in ~/.zshrc.
+ExecStart=/usr/bin/zsh -ic 'exec "@REPO@/.venv/bin/jarvis" chat --wake'
+Restart=always
+RestartSec=30
+KillSignal=SIGINT
+TimeoutStopSec=15
+# Leave a browser that was opened for an email draft running.
+KillMode=process
+# The output contains whole conversations, so it is kept in memory only and is
+# gone after logout. The journal would keep it on disk.
+StandardOutput=append:%t/jarvis-voice.log
+StandardError=append:%t/jarvis-voice.log
+
+[Install]
+WantedBy=graphical-session.target

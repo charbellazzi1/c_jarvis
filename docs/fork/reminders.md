@@ -51,6 +51,7 @@ cannot speak in a voice chat. A reminder only has to be said, which works offlin
 ## Limits
 
 - Nothing is announced while Jarvis is not running or the laptop is asleep. Missed reminders come at the next
-  start or wake-up.
+  start or wake-up. [Starting at login](autostart.md) helps.
 - Reminders cannot repeat.
-- Run only one Jarvis at a time: two would both announce a reminder, and could overwrite each other's changes.
+- Run only one Jarvis at a time: two could overwrite each other's changes. `--wake` makes sure of this, but
+  typed chat does not.

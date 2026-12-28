@@ -305,6 +305,29 @@ class VoiceSession:
         return self._wake_detector
 
 
+def hold_wake_lock() -> Any | None:
+    """Return an open lock file, or None if another Jarvis is already listening.
+
+    Two would both answer, and both ring every reminder. The lock lasts until
+    the file is closed or the process ends.
+    """
+    from openjarvis.core.paths import get_config_dir
+
+    path = get_config_dir() / "wake.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.open("w")
+    try:
+        import fcntl
+
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except ImportError:  # Windows: no check
+        pass
+    except BlockingIOError:
+        lock.close()
+        return None
+    return lock
+
+
 def read_voice_input(console: Any, session: VoiceSession) -> Optional[str] | object:
     """Accept a typed command/message, or record after an empty submission."""
     try:

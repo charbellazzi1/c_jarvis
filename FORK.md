@@ -20,6 +20,7 @@ The Python package, the `jarvis` command and the import paths are still named `o
 | [Listening](docs/fork/listening.md) | Knows when you stop talking in a noisy room; fewer misheard words | [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
 | [Speaking](docs/fork/speaking.md) | Kokoro voices without PyTorch; no "asterisk" read aloud; starts sooner | [`kokoro_onnx_tts.py`](src/openjarvis/speech/kokoro_onnx_tts.py) |
 | [Debug page](docs/fork/debug-page.md) | Shows every step live in the browser, from wake word to reply | [`voice_debug.py`](src/openjarvis/core/voice_debug.py) |
+| [Starting at login](docs/fork/autostart.md) | Runs Jarvis in the background from login, one at a time | [`jarvis-voice.service`](deploy/systemd/jarvis-voice.service) |
 | [Spoken confirmation](docs/fork/confirmation.md) | Asks "yes or no?" aloud before a tool acts; understands corrections | [`_stubs.py`](src/openjarvis/tools/_stubs.py), [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py) |
 | [Timer](docs/fork/timer.md) | Countdown timers that ring on the computer | [`timer.py`](src/openjarvis/tools/timer.py) |
 | [Reminders](docs/fork/reminders.md) | Reminders for a date and time, said aloud and kept after a restart | [`reminder.py`](src/openjarvis/tools/reminder.py) |

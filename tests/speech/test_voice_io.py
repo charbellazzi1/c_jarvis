@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -154,6 +155,29 @@ def test_wait_for_wake_word_returns_on_first_frame_over_threshold(monkeypatch):
     # Stale audio from the previous turn is cleared before listening.
     detector.reset.assert_called_once()
     assert stream.reads == 3
+
+
+def test_openwakeword_is_imported_by_one_thread_at_a_time():
+    """Importing it from two threads at once fails with a circular import."""
+    pytest.importorskip("openwakeword")
+    code = """
+import threading
+from openjarvis.speech import voice_io
+import_vad = threading.Thread(target=voice_io.load_speech_detector)
+import_vad.start()
+try:
+    voice_io.load_wake_detector("/missing.onnx")
+except (AttributeError, ImportError, RuntimeError) as exc:
+    raise SystemExit(f"import failed: {exc}")
+except Exception:
+    pass  # no such model, or no network: the import itself worked
+import_vad.join()
+"""
+    # In a new process, because the import only happens once in each.
+    done = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
 
 
 def test_voice_detector_is_retried_until_its_file_has_arrived(monkeypatch):

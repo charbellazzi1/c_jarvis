@@ -35,6 +35,9 @@ def _rms(data: bytes) -> float:
 
 
 _speech_detector: object | None = None
+# openWakeWord fails with a circular import if two threads first import it at
+# once: the warm-up loads the voice detector while the chat loads the wake word.
+_openwakeword_lock = threading.Lock()
 
 
 def load_speech_detector() -> object | None:
@@ -50,9 +53,10 @@ def load_speech_detector() -> object | None:
     if _speech_detector is not None:
         return _speech_detector
     try:
-        from openwakeword.vad import VAD
+        with _openwakeword_lock:
+            from openwakeword.vad import VAD
 
-        _speech_detector = VAD()
+            _speech_detector = VAD()
     except Exception as exc:  # not installed, or its model file is missing
         logger.debug("Voice detector unavailable, using loudness: %s", exc)
     return _speech_detector
@@ -173,8 +177,9 @@ _NEAR_MISS_SCORE = 0.2  # debug page: report rejected peaks above this
 def load_wake_detector(model: str) -> object:
     """Load an openWakeWord detector for a pretrained name or a local .onnx path."""
     try:
-        from openwakeword.model import Model
-        from openwakeword.utils import download_models
+        with _openwakeword_lock:
+            from openwakeword.model import Model
+            from openwakeword.utils import download_models
     except ImportError:
         raise RuntimeError(
             "openwakeword is required for wake-word mode. "
