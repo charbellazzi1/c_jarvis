@@ -21,6 +21,7 @@ from openjarvis.agents._stubs import (
 from openjarvis.cli._voice_chat import (
     VOICE_EXIT,
     VoiceSession,
+    confirm_by_voice,
     read_wake_input,
     record_voice,
     speak,
@@ -294,6 +295,26 @@ class TestVoiceInput:
         record.assert_called_once_with(startup_silence_seconds=6.0)
         assert backend.transcribe.called is bool(audio)
 
+    @pytest.mark.parametrize(
+        ("answer", "approved"),
+        [
+            ("Yes.", True),
+            ("Yes, please!", True),
+            ("Yes, but at two.", False),
+            ("No.", False),
+            (None, False),
+            (VOICE_EXIT, False),
+        ],
+    )
+    def test_only_a_clear_yes_confirms_by_voice(self, answer, approved) -> None:
+        with (
+            patch("openjarvis.cli._voice_chat.speak") as said,
+            patch("openjarvis.cli._voice_chat.record_voice", return_value=answer),
+        ):
+            session = VoiceSession(JarvisConfig())
+            assert confirm_by_voice("Add Lunch?", MagicMock(), session) is approved
+        assert said.call_args.args[0].startswith("Add Lunch?")
+
     @pytest.mark.parametrize(("seconds", "wakes"), [(6.0, 2), (0.0, 3)])
     def test_wake_mode_continues_the_conversation(self, seconds, wakes) -> None:
         engine = MagicMock()
@@ -324,6 +345,34 @@ class TestVoiceInput:
         assert result.exit_code == 0, result.output
         assert wake.call_count == wakes
         assert follow_up.call_count == (2 if seconds else 0)
+
+    def test_a_failed_answer_is_said_aloud_and_can_be_retried(self) -> None:
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.side_effect = [
+            RuntimeError("503 UNAVAILABLE"),
+            {"content": "ok"},
+        ]
+        config = JarvisConfig()
+        config.agent.default_agent = "none"
+        with (
+            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
+            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
+            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("openjarvis.memory.build_memory_service", return_value=None),
+            patch.object(VoiceSession, "warm_up"),
+            patch("openjarvis.cli.chat_cmd.speak", return_value=False) as said,
+            patch(
+                "openjarvis.cli.chat_cmd.read_wake_input",
+                side_effect=["question", VOICE_EXIT],
+            ),
+            patch("openjarvis.cli.chat_cmd.record_voice", side_effect=["again", None]),
+        ):
+            result = CliRunner().invoke(chat, ["--wake", "--model", "m"])
+
+        assert result.exit_code == 0, result.output
+        spoken = [call.args[0] for call in said.call_args_list]
+        assert "too busy" in spoken[0] and spoken[1] == "ok"
 
     def test_stt_backend_is_cached_for_the_chat_session(self) -> None:
         backend = MagicMock()

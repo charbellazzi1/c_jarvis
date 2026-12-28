@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 
+from openjarvis.core.types import ToolCall
 from openjarvis.tools import calendar
-from openjarvis.tools.calendar import CalendarTool
+from openjarvis.tools._stubs import ToolExecutor
+from openjarvis.tools.calendar import CalendarAddTool, CalendarTool
 from openjarvis.tools.unread_email import _Account
 
 _GOOGLE_EVENTS = [
@@ -105,6 +109,76 @@ def test_broken_account_is_reported_not_hidden(http, monkeypatch):
     result = CalendarTool().execute(start="2026-12-29")
     assert result.success and "Dentist" in result.content
     assert "Warning: Outlook (hotmail.com) could not be read" in result.content
+
+
+def _add(http, answer, **args):
+    """Run calendar_add the way the agent does; return result and questions."""
+    asked = []
+    executor = ToolExecutor(
+        [CalendarAddTool()],
+        interactive=True,
+        confirm_callback=lambda prompt: asked.append(prompt) or answer,
+    )
+    call = ToolCall(id="1", name="calendar_add", arguments=json.dumps(args))
+    return executor.execute(call), asked
+
+
+def test_event_is_saved_only_after_a_yes(http):
+    http.post.return_value = MagicMock(is_error=False)
+    lunch = {"title": "Lunch", "start": "2099-01-02T13:00", "place": "Zalka"}
+
+    refused, asked = _add(http, False, **lunch)
+    assert not refused.success
+    http.post.assert_not_called()
+    assert asked == [
+        "Add Lunch to your Google calendar on Friday 2 January, 1 PM to 2 PM, at Zalka?"
+    ]
+
+    saved, _ = _add(http, True, **lunch)
+    assert saved.success and saved.content.startswith("Saved to the Google calendar")
+    http.post.assert_called_once()
+    assert http.post.call_args.args[0].endswith("/calendars/primary/events")
+    assert http.post.call_args.kwargs["json"] == {
+        "summary": "Lunch",
+        "location": "Zalka",
+        "start": {"dateTime": "2099-01-02T13:00:00+02:00"},
+        "end": {"dateTime": "2099-01-02T14:00:00+02:00"},
+    }
+
+
+def test_outlook_gets_utc_and_plain_dates(http):
+    http.post.return_value = MagicMock(is_error=False)
+    _add(http, True, title="Call", start="2099-01-02T13:30", account="outlook")
+    timed = http.post.call_args.kwargs["json"]
+    assert timed["start"] == {"dateTime": "2099-01-02T11:30:00", "timeZone": "UTC"}
+
+    _, asked = _add(http, True, title="Trip", start="2099-01-02", account="outlook")
+    trip = http.post.call_args.kwargs["json"]
+    assert asked[0].endswith("on Friday 2 January, all day?")
+    assert trip["isAllDay"]
+    assert trip["start"]["dateTime"] == "2099-01-02T00:00:00"
+    assert trip["end"]["dateTime"] == "2099-01-03T00:00:00"
+
+
+def test_unusable_events_are_rejected_without_asking(http):
+    yesterday = f"{datetime.now() - timedelta(days=1):%Y-%m-%dT%H:%M}"
+    for args in (
+        {"title": "Lunch", "start": "friday"},
+        {"title": "Lunch", "start": yesterday},
+        {"title": "", "start": "2099-01-02"},
+    ):
+        result, asked = _add(http, True, **args)
+        assert not result.success and not asked
+    http.post.assert_not_called()
+
+
+def test_failed_saves_are_not_reported_as_saved(http):
+    lunch = {"title": "Lunch", "start": "2099-01-02T13:00"}
+    http.post.return_value = MagicMock(is_error=True, status_code=403)
+    assert "Nothing was saved" in _add(http, True, **lunch)[0].content
+    http.post.side_effect = TimeoutError("slow")
+    unsure = _add(http, True, **lunch)[0]
+    assert not unsure.success and "may or may not" in unsure.content
 
 
 def test_bad_dates_are_rejected():

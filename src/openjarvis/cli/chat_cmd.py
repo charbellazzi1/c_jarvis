@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from typing import List, Optional
 
 import click
@@ -16,6 +17,7 @@ from openjarvis.cli._tool_names import resolve_tool_names
 from openjarvis.cli._voice_chat import (
     VOICE_EXIT,
     VoiceSession,
+    confirm_by_voice,
     read_voice_input,
     read_wake_input,
     record_voice,
@@ -314,7 +316,16 @@ def chat(
                         kwargs["tools"] = tool_instances
                     kwargs["max_turns"] = config.agent.max_turns
 
+                    # Tools can run in parallel, but only one may ask at a time.
+                    confirm_lock = threading.Lock()
+
                     def _confirm(prompt: str) -> bool:
+                        with confirm_lock:
+                            if voice_session is not None:
+                                return confirm_by_voice(prompt, console, voice_session)
+                            return _confirm_typed(prompt)
+
+                    def _confirm_typed(prompt: str) -> bool:
                         console.print(
                             f"[yellow]Confirm:[/yellow] {prompt} [y/N] ",
                             end="",
@@ -653,6 +664,21 @@ def chat(
         except Exception as exc:
             voice_debug.emit("chat", "error", error=str(exc))
             console.print(f"\n[red]Error: {exc}[/red]\n")
+            if voice_mode:
+                assert voice_session is not None
+                # Without this, a failure is just silence. A tool may already have
+                # done its job, so only claim that the answer is missing.
+                reason = (
+                    "the AI service is too busy right now"
+                    if "503" in str(exc)
+                    else "something went wrong"
+                )
+                barged_in = speak(
+                    f"Sorry, {reason}, so I couldn't finish my answer.",
+                    console,
+                    voice_session,
+                )
+                follow_up = wake_mode and voice_session.follow_up_seconds() > 0
 
 
 __all__ = ["chat"]

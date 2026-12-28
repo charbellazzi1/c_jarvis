@@ -91,6 +91,7 @@ function summary(e) {
     case "record/end": return `${d.seconds.toFixed(1)} s recorded, stopped: ${d.stopped}`;
     case "llm/start": return `${d.model}, ${d.prompt.length} messages, ${d.tools_offered.length} tools offered`;
     case "llm/done": return d.tool_calls.length ? `Wants tools: ${d.tool_calls.map(c => c.name).join(", ")}` : d.text || "(empty reply)";
+    case "tool/confirm": return `${d.approved ? "You said yes" : "Not confirmed"}: ${d.text}`;
     case "tool/start": return `${d.tool} ${JSON.stringify(d.arguments)}`;
     case "tool/done": return `${d.tool}: ${d.result}`;
     case "stt/done": return d.text ? `"${d.text}" (${d.language ?? "?"})` : "(no words)";

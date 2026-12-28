@@ -41,6 +41,26 @@ _GOODBYES = frozenset(
     }
 )
 
+_YES_NO_HINT = "Yes. Yeah. No."
+
+# The only answers that approve an action. Exact, so "yes but at two" is a no.
+_YES = frozenset(
+    {
+        "yes",
+        "yes yes",
+        "yes please",
+        "yes thank you",
+        "yes thanks",
+        "yes do it",
+        "yes go ahead",
+        "yes add it",
+        "yes save it",
+        "yeah",
+        "yep",
+        "go ahead",
+    }
+)
+
 # Replies are spoken sentence by sentence so playback can start after the
 # first chunk is synthesized instead of after the whole reply. Fragments
 # shorter than this are merged into the next one ("Sim, senhor." alone would
@@ -327,11 +347,13 @@ def record_voice(
     session: VoiceSession | None = None,
     *,
     follow_up: bool = False,
+    hotwords: str | None = None,
 ) -> Optional[str] | object:
     """Record from mic, transcribe, and return text or a loop sentinel.
 
     ``follow_up`` listens right after a reply: it gives up after
     ``speech.follow_up_seconds`` of silence, and a goodbye returns None.
+    ``hotwords`` replaces the configured hint words for this recording.
     """
     from openjarvis.speech.voice_io import record_until_silence
 
@@ -349,7 +371,8 @@ def record_voice(
 
     record_kwargs: dict[str, float] = {}
     if follow_up:
-        wait = active_session.follow_up_seconds()
+        # 0 turns follow-ups off, but confirmations still need an answer.
+        wait = active_session.follow_up_seconds() or 6.0
         record_kwargs["startup_silence_seconds"] = wait
         voice_debug.emit("record", "follow-up", seconds=wait)
         console.print("[dim cyan]Anything else? (listening…)[/dim cyan]")
@@ -377,7 +400,8 @@ def record_voice(
     started = time.perf_counter()
     try:
         stt_kwargs: dict[str, Any] = {"language": active_session.get_stt_language()}
-        hotwords = getattr(active_session._speech_config(), "hotwords", "")
+        if hotwords is None:
+            hotwords = getattr(active_session._speech_config(), "hotwords", "")
         if hotwords and getattr(backend, "supports_hotwords", False):
             stt_kwargs["hotwords"] = hotwords
         result = backend.transcribe(audio_bytes, format="wav", **stt_kwargs)
@@ -406,6 +430,18 @@ def record_voice(
         )
         console.print(f"[red]Transcription error: {_terminal_safe_text(exc)}[/red]")
         return None
+
+
+def confirm_by_voice(prompt: str, console: Any, session: VoiceSession) -> bool:
+    """Ask ``prompt`` aloud. Only a clear yes counts; anything else is a no."""
+    console.print(f"[yellow]Confirm:[/yellow] {_terminal_safe_text(prompt)}")
+    speak(f"{prompt} Yes or no?", console, session)
+    # The usual hint words can turn a short "yeah" into something else.
+    answer = record_voice(console, session, follow_up=True, hotwords=_YES_NO_HINT)
+    words = re.sub(r"[^\w\s]", "", answer.lower()) if isinstance(answer, str) else ""
+    approved = " ".join(w for w in words.split() if w != "jarvis") in _YES
+    voice_debug.emit("tool", "confirm", text=prompt, approved=approved)
+    return approved
 
 
 def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
