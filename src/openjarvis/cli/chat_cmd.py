@@ -489,6 +489,7 @@ def chat(
 
     # REPL loop
     barged_in = False
+    follow_up = False  # wake mode: the last reply was just spoken
     while True:
         for note in _notifications.diff(get_status()):
             console.print(f"[dim cyan]{note}[/dim cyan]")
@@ -501,8 +502,11 @@ def chat(
                 read_input = record_voice
             else:
                 read_input = read_wake_input if wake_mode else read_voice_input
-            barged_in = False
-            result = read_input(console, voice_session)
+            if follow_up and not barged_in:
+                result = record_voice(console, voice_session, follow_up=True)
+            else:
+                result = read_input(console, voice_session)
+            barged_in = follow_up = False
             if result is VOICE_EXIT:
                 console.print("\n[dim]Goodbye![/dim]")
                 break
@@ -636,6 +640,7 @@ def chat(
             if voice_mode:
                 assert voice_session is not None
                 barged_in = speak(content, console, voice_session)
+                follow_up = wake_mode and voice_session.follow_up_seconds() > 0
 
             publish_completed_exchange(
                 bus,

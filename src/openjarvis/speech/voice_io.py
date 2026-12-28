@@ -71,7 +71,7 @@ def record_until_silence(
     Uses the voice detector when available, else loudness against
     ``silence_threshold``.
 
-    Returns raw WAV bytes (16-bit mono).
+    Returns raw WAV bytes (16-bit mono), or empty bytes if nobody spoke.
     Raises RuntimeError if sounddevice is not installed.
     """
     try:
@@ -155,7 +155,8 @@ def record_until_silence(
         silence_threshold=silence_threshold,
         overflows=overflows,
     )
-    return audio
+    # Speech models tend to invent words when given only noise.
+    return audio if has_speech else b""
 
 
 _WAKE_CHUNK = 1280  # openWakeWord scores 80 ms frames of 16 kHz audio

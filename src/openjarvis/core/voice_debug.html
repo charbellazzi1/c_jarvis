@@ -87,6 +87,7 @@ function summary(e) {
     case "wake/detected": case "barge/detected": return `Heard it, score ${d.score.toFixed(2)}`;
     case "wake/near miss": case "barge/near miss": return `Almost: score ${d.score.toFixed(2)}, needs ${d.threshold}`;
     case "record/start": return `Mic open: ${d.mic}`;
+    case "record/follow-up": return `Listening ${d.seconds} s for a follow-up, no wake word needed`;
     case "record/end": return `${d.seconds.toFixed(1)} s recorded, stopped: ${d.stopped}`;
     case "llm/start": return `${d.model}, ${d.prompt.length} messages, ${d.tools_offered.length} tools offered`;
     case "llm/done": return d.tool_calls.length ? `Wants tools: ${d.tool_calls.map(c => c.name).join(", ")}` : d.text || "(empty reply)";
@@ -108,7 +109,8 @@ function checks(list) {
   const near = list.filter(e => e.stage === "wake" && e.event === "near miss");
   if (near.length) add("warn", `Wake word almost triggered ${near.length} time(s), best score ${Math.max(...near.map(e => e.data.score)).toFixed(2)}. If that was you, lower wake_threshold.`);
   if (r) {
-    if (r.speech_started_s == null) add("bad", r.detector === "voice" ? "No voice was detected in the recording. Play it to check what the mic heard." : `The mic never got louder than the silence limit (loudest ${Math.round(r.peak)}, limit ${r.silence_threshold}). Check the mic, or lower the limit.`);
+    if (r.speech_started_s == null && find(list, "record", "follow-up")) add("dim", "No follow-up, so Jarvis went back to waiting for the wake word.");
+    else if (r.speech_started_s == null) add("bad", r.detector === "voice" ? "No voice was detected in the recording. Play it to check what the mic heard." : `The mic never got louder than the silence limit (loudest ${Math.round(r.peak)}, limit ${r.silence_threshold}). Check the mic, or lower the limit.`);
     else if (r.speech_started_s < 0.1) add("warn", "You were already talking when recording began, so the first words may be cut. Play the recording to check.");
     if (r.stopped === "max length") add("warn", r.detector === "voice" ? "Recording hit its maximum length: it kept hearing a voice, maybe a TV or someone else talking." : "Recording hit its maximum length: background noise is probably above the silence limit.");
     if (r.overflows) add("warn", `The mic dropped audio ${r.overflows} time(s): the laptop was too busy.`);
@@ -123,7 +125,7 @@ function checks(list) {
 
 function drawTurns() {
   const latest = events.at(-1)?.turn ?? 0;
-  const turns = [...new Set(events.map(e => e.turn))].filter(t => t === latest || t === selected || turnEvents(t).some(e => !e.background && !["wake", "setup"].includes(e.stage)));
+  const turns = [...new Set(events.map(e => e.turn))].filter(t => t === latest || t === selected || !(find(turnEvents(t), "record", "follow-up") && !heard(turnEvents(t))) && turnEvents(t).some(e => !e.background && !["wake", "setup"].includes(e.stage)));
   $("turns").replaceChildren(...turns.reverse().map(turn => {
     const list = turnEvents(turn), li = el("li"), b = el("button");
     const wentWrong = checks(list).some(c => c[0] === "bad");

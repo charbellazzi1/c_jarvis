@@ -17,6 +17,30 @@ logger = logging.getLogger(__name__)
 
 VOICE_EXIT = object()
 
+# Said on their own after a reply, these end the conversation. "Thank you" and
+# "you" are also what Whisper tends to hear in background noise.
+_GOODBYES = frozenset(
+    {
+        "bye",
+        "goodbye",
+        "never mind",
+        "no",
+        "no thank you",
+        "no thanks",
+        "nothing",
+        "ok thank you",
+        "ok thanks",
+        "okay thank you",
+        "okay thanks",
+        "stop",
+        "thank you",
+        "thanks",
+        "thats all",
+        "thats it",
+        "you",
+    }
+)
+
 # Replies are spoken sentence by sentence so playback can start after the
 # first chunk is synthesized instead of after the whole reply. Fragments
 # shorter than this are merged into the next one ("Sim, senhor." alone would
@@ -244,6 +268,9 @@ class VoiceSession:
     def get_wake_threshold(self) -> float:
         return float(self._speech_config().wake_threshold)
 
+    def follow_up_seconds(self) -> float:
+        return float(getattr(self._speech_config(), "follow_up_seconds", 0.0))
+
     def barge_in_detector(self) -> Any:
         """The wake detector that may interrupt a reply, or None.
 
@@ -298,8 +325,14 @@ def read_wake_input(console: Any, session: VoiceSession) -> Optional[str] | obje
 def record_voice(
     console: Any,
     session: VoiceSession | None = None,
+    *,
+    follow_up: bool = False,
 ) -> Optional[str] | object:
-    """Record from mic, transcribe, and return text or a loop sentinel."""
+    """Record from mic, transcribe, and return text or a loop sentinel.
+
+    ``follow_up`` listens right after a reply: it gives up after
+    ``speech.follow_up_seconds`` of silence, and a goodbye returns None.
+    """
     from openjarvis.speech.voice_io import record_until_silence
 
     active_session = session or VoiceSession()
@@ -314,9 +347,16 @@ def record_voice(
         )
         return VOICE_EXIT
 
-    console.print("[dim cyan]Listening… (speak now, stops on silence)[/dim cyan]")
+    record_kwargs: dict[str, float] = {}
+    if follow_up:
+        wait = active_session.follow_up_seconds()
+        record_kwargs["startup_silence_seconds"] = wait
+        voice_debug.emit("record", "follow-up", seconds=wait)
+        console.print("[dim cyan]Anything else? (listening…)[/dim cyan]")
+    else:
+        console.print("[dim cyan]Listening… (speak now, stops on silence)[/dim cyan]")
     try:
-        audio_bytes = record_until_silence()
+        audio_bytes = record_until_silence(**record_kwargs)
     except KeyboardInterrupt:
         return VOICE_EXIT
     except Exception as exc:
@@ -327,6 +367,11 @@ def record_voice(
         voice_debug.emit("record", "error", error=f"Mic: {exc}")
         console.print(f"[red]Mic error: {_terminal_safe_text(exc)}[/red]")
         return VOICE_EXIT
+
+    if not audio_bytes:
+        if not follow_up:
+            console.print("[dim]Nothing heard — try again.[/dim]")
+        return None
 
     console.print("[dim]Transcribing…[/dim]")
     started = time.perf_counter()
@@ -349,6 +394,9 @@ def record_voice(
         )
         if text:
             console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(text)}")
+            words = re.sub(r"[^\w\s]", "", text.lower()).split()
+            if follow_up and " ".join(words) in _GOODBYES:
+                return None
             return text
         console.print("[dim]Nothing heard — try again.[/dim]")
         return None

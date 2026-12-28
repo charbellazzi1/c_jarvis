@@ -1648,6 +1648,9 @@ class SpeechConfig:
     # In wake mode, saying the wake word while a reply plays cuts it off and
     # starts listening. Turn off if the reply's own voice triggers it.
     barge_in: bool = True
+    # In wake mode, keep listening this long after a reply so the conversation
+    # can continue without the wake word. 0 turns it off.
+    follow_up_seconds: float = 6.0
 
 
 @dataclass(slots=True)

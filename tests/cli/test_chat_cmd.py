@@ -266,6 +266,65 @@ class TestVoiceInput:
 
         assert ("hotwords" in backend.transcribe.call_args.kwargs) is supported
 
+    @pytest.mark.parametrize(
+        ("audio", "heard", "expected"),
+        [
+            (b"wav", "What did Sara say?", "What did Sara say?"),
+            (b"wav", "That's all.", None),
+            (b"", "invented words", None),
+        ],
+    )
+    def test_follow_up_listens_briefly_and_ends_on_silence_or_goodbye(
+        self, audio, heard, expected
+    ) -> None:
+        backend = MagicMock()
+        backend.transcribe.return_value = SimpleNamespace(text=heard)
+        with (
+            patch(
+                "openjarvis.speech._discovery.get_speech_backend",
+                return_value=backend,
+            ),
+            patch(
+                "openjarvis.speech.voice_io.record_until_silence", return_value=audio
+            ) as record,
+        ):
+            session = VoiceSession(JarvisConfig())
+            assert record_voice(MagicMock(), session, follow_up=True) == expected
+
+        record.assert_called_once_with(startup_silence_seconds=6.0)
+        assert backend.transcribe.called is bool(audio)
+
+    @pytest.mark.parametrize(("seconds", "wakes"), [(6.0, 2), (0.0, 3)])
+    def test_wake_mode_continues_the_conversation(self, seconds, wakes) -> None:
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.return_value = {"content": "ok"}
+        config = JarvisConfig()
+        config.speech.follow_up_seconds = seconds
+        config.agent.default_agent = "none"
+        # Follow-ups on: wake, follow-up, silence, wake. Off: every turn wakes.
+        heard = ["first", "third"] if seconds else ["first", "second"]
+        with (
+            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
+            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
+            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("openjarvis.memory.build_memory_service", return_value=None),
+            patch.object(VoiceSession, "warm_up"),
+            patch("openjarvis.cli.chat_cmd.speak", return_value=False),
+            patch(
+                "openjarvis.cli.chat_cmd.read_wake_input",
+                side_effect=[*heard[: wakes - 1], VOICE_EXIT],
+            ) as wake,
+            patch(
+                "openjarvis.cli.chat_cmd.record_voice", side_effect=["second", None]
+            ) as follow_up,
+        ):
+            result = CliRunner().invoke(chat, ["--wake", "--model", "m"])
+
+        assert result.exit_code == 0, result.output
+        assert wake.call_count == wakes
+        assert follow_up.call_count == (2 if seconds else 0)
+
     def test_stt_backend_is_cached_for_the_chat_session(self) -> None:
         backend = MagicMock()
         backend.transcribe.side_effect = [
