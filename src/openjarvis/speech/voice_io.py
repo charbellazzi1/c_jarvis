@@ -197,11 +197,13 @@ def wait_for_wake_word(
     threshold: float = 0.5,
     sample_rate: int = _SAMPLE_RATE,
     stop: threading.Event | None = None,
+    stage: str = "wake",
 ) -> bool:
     """Block until ``detector`` scores a mic frame at or above ``threshold``.
 
     Returns True on a detection, or False once ``stop`` is set (checked every
-    80 ms frame), which lets the caller listen only while a reply plays.
+    80 ms frame), which lets the caller listen only while a reply plays, or
+    until a reminder is due. ``stage`` is the name shown on the debug page.
     """
     try:
         import numpy as np
@@ -215,7 +217,6 @@ def wait_for_wake_word(
     # Drop audio buffered from the previous wake, or the tail of the last
     # "jarvis" would retrigger immediately.
     detector.reset()
-    stage = "wake" if stop is None else "barge"
     started = time.perf_counter()
     peak = 0.0
     with sd.RawInputStream(

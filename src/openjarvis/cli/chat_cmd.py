@@ -431,6 +431,17 @@ def chat(
         # loading after the wake word would drop the start of the request.
         voice_session.warm_up()
 
+    if any(
+        tool.spec.name == "reminder" for tool in getattr(agent, "_tools", None) or []
+    ):
+        from openjarvis.tools.reminder import ReminderWatcher
+
+        reminders = ReminderWatcher(spoken=wake_mode)
+        context.call_on_close(reminders.stop)
+        reminders.start()
+        if voice_session is not None and wake_mode:
+            voice_session.reminders = reminders
+
     # Print banner
     if wake_mode:
         voice_hint = (

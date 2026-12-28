@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 _MAX_SECONDS = 24 * 60 * 60
 
 
-def _ring(label: str) -> None:
+def _ring(label: str, title: str = "Jarvis timer") -> None:
     """Show a desktop notification and play a chime."""
     if notify := shutil.which("notify-send"):
         try:
-            subprocess.run([notify, "--", "Jarvis timer", label], timeout=5)
+            subprocess.run([notify, "--", title, label], timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             logger.debug("Timer notification failed", exc_info=True)
     try:
@@ -57,8 +57,8 @@ def _spoken(seconds: float) -> str:
 class TimerTool(BaseTool):
     """Set, list and cancel countdown timers."""
 
-    # ponytail: timers live in this process and are lost when Jarvis stops;
-    # store them (see openjarvis.scheduler) if they need to survive a restart.
+    # Timers live in this process and are lost when Jarvis stops. The reminder
+    # tool is for what must survive a restart.
 
     tool_id = "timer"
 
@@ -74,8 +74,8 @@ class TimerTool(BaseTool):
             name="timer",
             description=(
                 "Set, list or cancel countdown timers that really ring on the"
-                " user's computer. Always use it for timers and for reminders"
-                " within 24 hours; never claim a timer was set, changed or"
+                " user's computer, up to 24 hours. Always use it for timers;"
+                " never claim a timer was set, changed or"
                 " cancelled without calling it."
             ),
             parameters={

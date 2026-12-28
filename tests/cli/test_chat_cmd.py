@@ -205,8 +205,30 @@ class TestVoiceInput:
             assert read_wake_input(MagicMock(), session) == "send me an email"
 
         load.assert_called_once_with("hey_jarvis")  # loaded once per session
-        wait.assert_called_with(detector, threshold=0.5)
+        wait.assert_called_with(detector, threshold=0.5, stop=None)
         assert record.call_count == 2
+
+    @pytest.mark.parametrize(("interrupted", "waits"), [(False, 2), (True, 1)])
+    def test_due_reminders_are_said_while_waiting(self, interrupted, waits) -> None:
+        session = VoiceSession(JarvisConfig())
+        session.reminders = MagicMock()
+        session.reminders.take.return_value = ["Reminder: call Marc."]
+        with (
+            patch.object(session, "get_wake_detector"),
+            patch(
+                "openjarvis.speech.voice_io.wait_for_wake_word",
+                side_effect=[False, True],  # a reminder is due, then the wake word
+            ) as wait,
+            patch(
+                "openjarvis.cli._voice_chat.speak", return_value=interrupted
+            ) as speak,
+            patch("openjarvis.cli._voice_chat.record_voice", return_value="hi"),
+        ):
+            assert read_wake_input(MagicMock(), session) == "hi"
+
+        assert wait.call_count == waits
+        speak.assert_called_once()
+        assert speak.call_args.args[0] == "Reminder: call Marc."
 
     def test_missing_wake_model_ends_voice_session(self) -> None:
         console = MagicMock()

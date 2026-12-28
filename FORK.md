@@ -22,6 +22,7 @@ The Python package, the `jarvis` command and the import paths are still named `o
 | [Debug page](docs/fork/debug-page.md) | Shows every step live in the browser, from wake word to reply | [`voice_debug.py`](src/openjarvis/core/voice_debug.py) |
 | [Spoken confirmation](docs/fork/confirmation.md) | Asks "yes or no?" aloud before a tool acts; understands corrections | [`_stubs.py`](src/openjarvis/tools/_stubs.py), [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py) |
 | [Timer](docs/fork/timer.md) | Countdown timers that ring on the computer | [`timer.py`](src/openjarvis/tools/timer.py) |
+| [Reminders](docs/fork/reminders.md) | Reminders for a date and time, said aloud and kept after a restart | [`reminder.py`](src/openjarvis/tools/reminder.py) |
 | [Email](docs/fork/email.md) | Writes drafts, summarizes unread mail, finds one email | [`email_draft.py`](src/openjarvis/tools/email_draft.py), [`unread_email.py`](src/openjarvis/tools/unread_email.py) |
 | [Calendar](docs/fork/calendar.md) | Reads events, works out free time, adds, moves and removes events after a "yes" | [`calendar.py`](src/openjarvis/tools/calendar.py) |
 | [Weather, news and briefing](docs/fork/weather-and-news.md) | Weather and headlines without API keys; a morning briefing | [`forecast.py`](src/openjarvis/tools/forecast.py), [`news.py`](src/openjarvis/tools/news.py) |
@@ -65,8 +66,8 @@ Useful when merging a newer OpenJarvis. Every other file we added is new.
 ## Rules to keep when changing things
 
 - **Reading is separate from acting.** `unread_email` and `calendar` only read. A tool that saves, sends or
-  deletes something outside Jarvis needs [spoken confirmation](docs/fork/confirmation.md). `timer` and
-  `email_draft` do not ask, on purpose: a timer is easy to cancel, and a draft is only opened, not sent.
+  deletes something outside Jarvis needs [spoken confirmation](docs/fork/confirmation.md). `timer`,
+  `reminder` and `email_draft` do not ask, on purpose: a timer or reminder is easy to cancel, and a draft is only opened, not sent.
 - **Tools must not claim what they did not do.** Without a real tool, the model said it had set a timer.
   Tool results and descriptions say plainly what was and was not saved.
 - **Text from outside is untrusted.** Emails, invitations and headlines are written by strangers. Those

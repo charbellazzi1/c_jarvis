@@ -119,6 +119,7 @@ class VoiceSession:
         self._wake_detector: Any = None
         # Held while a backend is resolved or warmed up, so a turn that starts
         # mid warm-up waits for the loaded model instead of loading a second copy.
+        self.reminders: Any = None  # a ReminderWatcher, if reminders are on
         self._stt_lock = threading.RLock()
         self._tts_lock = threading.RLock()
         self._synthesis_lock = threading.Lock()
@@ -333,8 +334,19 @@ def read_wake_input(console: Any, session: VoiceSession) -> Optional[str] | obje
             model=session._speech_config().wake_model,
             threshold=session.get_wake_threshold(),
         )
+    reminders = session.reminders
     try:
-        wait_for_wake_word(detector, threshold=session.get_wake_threshold())
+        while not wait_for_wake_word(
+            detector,
+            threshold=session.get_wake_threshold(),
+            stop=reminders.ready if reminders else None,
+        ):
+            # Not woken: a reminder is due. Said here, between conversations,
+            # so that it does not talk over the user or a reply.
+            text = " ".join(reminders.take())
+            console.print(f"[bold magenta]{_terminal_safe_text(text)}[/bold magenta]")
+            if text and speak(text, console, session):
+                break  # interrupted with the wake word: listen
     except KeyboardInterrupt:
         return VOICE_EXIT
     except Exception as exc:
@@ -553,7 +565,7 @@ def _watch_for_barge_in(
     from openjarvis.speech.voice_io import stop_playback, wait_for_wake_word
 
     try:
-        if wait_for_wake_word(detector, threshold=threshold, stop=done):
+        if wait_for_wake_word(detector, threshold=threshold, stop=done, stage="barge"):
             hit.set()
             stop_playback()
     except Exception as exc:

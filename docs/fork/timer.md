@@ -29,5 +29,4 @@ is being spoken.
 
 ## Limits
 
-- Timers live in memory and are **lost when Jarvis stops**. Reminders that survive a restart would need to
-  be stored; `openjarvis.scheduler` is a starting point.
+- Timers live in memory and are **lost when Jarvis stops**. [Reminders](reminders.md) are kept.

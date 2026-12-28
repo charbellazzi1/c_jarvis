@@ -16,6 +16,7 @@ _BUILTIN_TOOL_MODULES = (
     "calculator",
     "think",
     "timer",
+    "reminder",
     "email_draft",
     "unread_email",
     "calendar",

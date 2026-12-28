@@ -308,6 +308,7 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "text_to_speech": [Capability.NETWORK_FETCH, Capability.FILE_WRITE],
     "think": [],
     "timer": [Capability.SCHEDULE_CREATE],
+    "reminder": [Capability.SCHEDULE_CREATE],
     "unread_email": [Capability.NETWORK_FETCH],
     "user_profile_manage": [Capability.FILE_READ, Capability.FILE_WRITE],
     "web_search": [Capability.NETWORK_FETCH],

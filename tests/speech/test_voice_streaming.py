@@ -100,7 +100,7 @@ def test_wake_word_during_a_reply_stops_it(monkeypatch):
     playing = threading.Event()  # the first chunk has started
     stop_done = threading.Event()  # the listener has stopped playback
 
-    def hear_during_first_chunk(detector, threshold, stop):
+    def hear_during_first_chunk(detector, threshold, stop, stage):
         return playing.wait(1)
 
     def play(audio, **kwargs):
