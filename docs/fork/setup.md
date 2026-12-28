@@ -27,9 +27,7 @@ curl -L --create-dirs -o $DIR/kokoro-v1.0.int8.onnx $BASE/kokoro-v1.0.int8.onnx
 curl -L --create-dirs -o $DIR/voices-v1.0.bin $BASE/voices-v1.0.bin
 ```
 
-The wake word and Whisper models download themselves on first use. **Restart Jarvis after the first
-`--wake` run**: the voice detector is part of that download, and it may be looked for before it arrives
-([Listening](listening.md#knowing-when-you-stop-talking)).
+The wake word and Whisper models download themselves on first use.
 
 ## Settings
 

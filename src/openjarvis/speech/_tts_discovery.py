@@ -64,6 +64,10 @@ def get_tts_backend(
             candidate = TTSRegistry.get(key)()
             if candidate.health():
                 return candidate
+            reason = getattr(candidate, "unavailable_reason", "")
+            if key == preferred and reason:
+                # Otherwise the user only notices a different voice, or none.
+                logger.warning("Voice %r is unavailable: %s", key, reason)
         except Exception:
             logger.debug("TTS backend %s unavailable", key, exc_info=True)
             continue

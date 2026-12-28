@@ -154,3 +154,22 @@ def test_wait_for_wake_word_returns_on_first_frame_over_threshold(monkeypatch):
     # Stale audio from the previous turn is cleared before listening.
     detector.reset.assert_called_once()
     assert stream.reads == 3
+
+
+def test_voice_detector_is_retried_until_its_file_has_arrived(monkeypatch):
+    loads = []
+
+    def vad():
+        loads.append(1)
+        if len(loads) == 1:
+            raise FileNotFoundError("still downloading")
+        return "detector"
+
+    monkeypatch.setattr(voice_io, "_speech_detector", None)
+    monkeypatch.setitem(sys.modules, "openwakeword", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "openwakeword.vad", SimpleNamespace(VAD=vad))
+
+    results = [voice_io.load_speech_detector() for _ in range(3)]
+
+    assert results == [None, "detector", "detector"]
+    assert len(loads) == 2  # loaded once it works, then reused

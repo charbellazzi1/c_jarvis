@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import io
 import logging
 import threading
@@ -35,20 +34,28 @@ def _rms(data: bytes) -> float:
     return (sum(s * s for s in shorts) / n) ** 0.5
 
 
-@functools.lru_cache(maxsize=1)
+_speech_detector: object | None = None
+
+
 def load_speech_detector() -> object | None:
-    """Load the Silero voice detector shipped with openWakeWord, or None.
+    """Load openWakeWord's Silero voice detector once, or return None.
 
     It tells a voice from music or fan noise, which loudness cannot: in a room
     louder than ``_SILENCE_THRESHOLD`` a recording would never see silence.
+
+    A failure is not remembered: on a first run the model file may still be
+    downloading along with the wake word models.
     """
+    global _speech_detector
+    if _speech_detector is not None:
+        return _speech_detector
     try:
         from openwakeword.vad import VAD
 
-        return VAD()
+        _speech_detector = VAD()
     except Exception as exc:  # not installed, or its model file is missing
         logger.debug("Voice detector unavailable, using loudness: %s", exc)
-        return None
+    return _speech_detector
 
 
 def _mic_name(sd: object) -> str:

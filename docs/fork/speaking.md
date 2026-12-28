@@ -11,8 +11,8 @@ same voices running on onnxruntime, with about 115 MB of model files.
   `kokoro`.
 - The first letter of a voice name sets the accent or language: `bm_george` is British English, `af_heart`
   American English, `ff_siwis` French.
-- If the model files are missing, voice chat skips this backend without saying why. It uses another voice, or
-  says that none is available. Check the two files from [Setup](setup.md#install).
+- If the model files are missing, a warning shows the exact download commands, and voice chat uses another
+  voice if there is one. See [Setup](setup.md#install).
 
 ## Plain words
 

@@ -51,6 +51,7 @@ class KokoroOnnxTTSBackend(TTSBackend):
     """Kokoro voices on onnxruntime: CPU-light, no PyTorch download."""
 
     backend_id = "kokoro_onnx"
+    unavailable_reason = ""  # why the last health() failed, for the user
 
     def __init__(self, *, model_path: str = "", voices_path: str = "") -> None:
         self._model_path = (
@@ -126,5 +127,6 @@ class KokoroOnnxTTSBackend(TTSBackend):
         try:
             self._ensure_model()
             return True
-        except RuntimeError:
+        except RuntimeError as exc:
+            self.unavailable_reason = str(exc)
             return False

@@ -8,7 +8,7 @@ code is.
 The Python package, the `jarvis` command and the import paths are still named `openjarvis`.
 
 - **Forked from:** upstream commit `6b870bf2` (2026-12-21)
-- **Covers:** everything up to commit `62d4b7ac` (2026-12-28)
+- **Covers:** `main` as of 2026-12-28
 - **See the full diff:** `git diff 6b870bf2..main`
 
 ## What we added
@@ -54,7 +54,7 @@ Useful when merging a newer OpenJarvis. Every other file we added is new.
 | `src/openjarvis/cli/chat_cmd.py` | `--wake`, `--debug`, spoken confirmation, follow-ups, spoken errors |
 | `src/openjarvis/cli/_voice_chat.py` | Wake word, follow-ups, confirmation, plain-word speech, interrupting |
 | `src/openjarvis/speech/voice_io.py` | Voice detection, wake word listening |
-| `src/openjarvis/speech/__init__.py`, `_tts_discovery.py` | Register `kokoro_onnx` |
+| `src/openjarvis/speech/__init__.py`, `_tts_discovery.py` | Register `kokoro_onnx`; warn when the chosen voice is unavailable |
 | `src/openjarvis/core/config.py` | New `[speech]` settings |
 | `src/openjarvis/engine/cloud.py` | Gemini retries |
 | `src/openjarvis/tools/_stubs.py` | `confirmation_prompt()` and `Declined` |
@@ -108,5 +108,5 @@ Known problems that also happen on the original code, seen on our Linux laptop:
 
 ## Keeping this up to date
 
-When you add or change a part, update its page, the tables above and the "Covers" commit in the same
+When you add or change a part, update its page, the tables above and the "Covers" date in the same
 pull request.
