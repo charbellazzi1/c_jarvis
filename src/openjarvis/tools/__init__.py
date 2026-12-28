@@ -19,6 +19,8 @@ _BUILTIN_TOOL_MODULES = (
     "email_draft",
     "unread_email",
     "calendar",
+    "forecast",
+    "news",
     "retrieval",
     "llm_tool",
     "file_read",
