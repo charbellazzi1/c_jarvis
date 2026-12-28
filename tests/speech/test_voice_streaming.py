@@ -11,7 +11,12 @@ from dataclasses import dataclass
 
 import pytest
 
-from openjarvis.cli._voice_chat import VoiceSession, _split_for_speech, speak
+from openjarvis.cli._voice_chat import (
+    VoiceSession,
+    _speakable,
+    _split_for_speech,
+    speak,
+)
 from openjarvis.speech.tts import TTSResult
 
 
@@ -127,6 +132,32 @@ def test_reply_plays_to_the_end_without_barge_in(monkeypatch):
 
     assert speak(text, _Console(), session) is False
     assert len(played) == 2
+
+
+@pytest.mark.parametrize(
+    ("reply", "spoken"),
+    [
+        ("First reply", "First reply"),
+        ("**UVB-76** is a *radio* `station`.", "UVB-76 is a radio station."),
+        ("Details:\n\n* **Sound:** a buzz\n* Old", "Details: Sound: a buzz. Old"),
+        ("## Weather\nSunny", "Weather. Sunny"),
+        ("See [the site](https://x.com/a_b) now", "See the site now"),
+        ("6 * 7 is 42", "6 times 7 is 42"),
+        ("an unclosed **bold", "an unclosed bold"),
+        ("| Day | High |\n|---|---|\n| Mon | 16 |", "Day. High. Mon. 16"),
+        ("```python\nprint(1)\n```", "The answer is on the screen."),
+        ("", ""),
+    ],
+)
+def test_markdown_is_not_read_aloud(reply, spoken):
+    assert _speakable(reply) == spoken
+
+
+def test_speak_says_plain_words(monkeypatch):
+    backend = _Backend()
+    played = _capture_playback(monkeypatch)
+    speak("It is **sunny** today.", _Console(), _session(monkeypatch, backend))
+    assert played == [b"It is sunny today."]
 
 
 def test_split_keeps_text_without_sentence_breaks_whole():

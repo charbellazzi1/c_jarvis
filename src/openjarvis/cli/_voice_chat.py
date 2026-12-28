@@ -377,7 +377,7 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
         console.print(f"[red]Invalid speech config: {_terminal_safe_text(exc)}[/red]")
         return False
 
-    chunks = _split_for_speech(text)
+    chunks = _split_for_speech(_speakable(text))
     while (backend := active_session.get_tts_backend()) is not None:
         try:
             synth_kwargs = active_session.synth_kwargs_for(backend, console)
@@ -447,6 +447,42 @@ def _watch_for_barge_in(
         voice_debug.emit("barge", "error", error=str(exc))
         # A mic failure must not break playback; the reply just can't be cut off.
         logger.debug("Barge-in listener failed", exc_info=True)
+
+
+def _speakable(text: str) -> str:
+    """Reduce a markdown reply to the plain words a voice should say.
+
+    Formatting symbols, link targets and code blocks are dropped; the terminal
+    still shows them.
+    """
+    from markdown_it import MarkdownIt
+
+    # Indented text and raw HTML blocks are more likely loose formatting from
+    # the model than code, so they are kept as ordinary text.
+    parser = MarkdownIt().enable("table").disable(["code", "html_block"])
+    lines = []
+    for token in parser.parse(text):
+        if token.type != "inline":
+            continue
+        line = "".join(
+            " " if child.type in ("softbreak", "hardbreak") else child.content
+            for child in token.children or []
+            if child.type != "html_inline"
+        )
+        line = re.sub(r"https?://\S+", "", line)
+        line = re.sub(r"(?<=\d)\s*\*\s*(?=\d)", " times ", line)
+        line = re.sub(r"[*`#|~]+", " ", line)
+        line = re.sub(r"\s+", " ", line).strip()
+        if line:
+            lines.append(line)
+    # List items and headings rarely end in punctuation; without it the voice
+    # would run them together.
+    spoken = [
+        line if line[-1] in ".!?…:;," else f"{line}." for line in lines[:-1]
+    ] + lines[-1:]
+    if not spoken and text.strip():
+        return "The answer is on the screen."
+    return " ".join(spoken)
 
 
 def _split_for_speech(text: str) -> list[str]:
