@@ -7,6 +7,7 @@ import queue
 import re
 import threading
 import time
+from collections import deque
 from typing import Any, Optional
 
 from rich.markup import escape
@@ -39,6 +40,11 @@ _GOODBYES = frozenset(
         "you",
     }
 )
+
+# Said while a reply plays, these silence it. On their own, they are not a request.
+_STOP_PHRASES = ("stop", "stop talking", "shut up", "be quiet", "thats enough")
+# How much of the latest microphone audio is searched for a stop phrase.
+_STOP_WINDOW_FRAMES = 25  # of 80 ms: 2 seconds
 
 # Ignored before a goodbye, as in "Fine, thank you, Jarvis."
 _POLITE_STARTS = frozenset({"ok", "okay", "fine", "good", "great", "perfect"})
@@ -117,6 +123,7 @@ class VoiceSession:
         self._voice_prefs: tuple[str, str, float] | None = None
         self._voice_warned: set[str] = set()
         self._wake_detector: Any = None
+        self.silenced = False  # the last reply was cut off by a stop phrase
         # Held while a backend is resolved or warmed up, so a turn that starts
         # mid warm-up waits for the loaded model instead of loading a second copy.
         self.reminders: Any = None  # a ReminderWatcher, if reminders are on
@@ -294,6 +301,15 @@ class VoiceSession:
     def follow_up_seconds(self) -> float:
         return float(getattr(self._speech_config(), "follow_up_seconds", 0.0))
 
+    def beep(self, name: str) -> None:
+        """Play a beep in wake mode, where nobody may be looking at the screen."""
+        if self._wake_detector is not None and getattr(
+            self._speech_config(), "beeps", True
+        ):
+            from openjarvis.speech.voice_io import play_beep
+
+            play_beep(name)
+
     def barge_in_detector(self) -> Any:
         """The wake detector that may interrupt a reply, or None.
 
@@ -415,6 +431,7 @@ def record_voice(
         console.print("[dim cyan]Anything else? (listening…)[/dim cyan]")
     else:
         console.print("[dim cyan]Listening… (speak now, stops on silence)[/dim cyan]")
+    active_session.beep("follow_up" if follow_up else "wake")
     try:
         audio_bytes = record_until_silence(**record_kwargs)
     except KeyboardInterrupt:
@@ -433,6 +450,7 @@ def record_voice(
             console.print("[dim]Nothing heard — try again.[/dim]")
         return None
 
+    active_session.beep("heard")
     console.print("[dim]Transcribing…[/dim]")
     started = time.perf_counter()
     try:
@@ -455,11 +473,12 @@ def record_voice(
         )
         if text:
             console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(text)}")
-            words = re.sub(r"[^\w\s]", "", text.lower()).split()
+            words = _plain_words(text).split()
             words = [word for word in words if word != "jarvis"]
             while len(words) > 1 and words[0] in _POLITE_STARTS:
                 words = words[1:]
-            if follow_up and " ".join(words) in _GOODBYES:
+            said = " ".join(words)
+            if said in _STOP_PHRASES or (follow_up and said in _GOODBYES):
                 return None
             return text
         console.print("[dim]Nothing heard — try again.[/dim]")
@@ -472,6 +491,10 @@ def record_voice(
         return None
 
 
+def _plain_words(text: str) -> str:
+    return re.sub(r"[^\w\s]", "", text.lower())
+
+
 def confirm_by_voice(
     prompt: str, console: Any, session: VoiceSession
 ) -> bool | Declined:
@@ -482,9 +505,12 @@ def confirm_by_voice(
     """
     console.print(f"[yellow]Confirm:[/yellow] {_terminal_safe_text(prompt)}")
     speak(f"{prompt} Yes or no?", console, session)
+    if session.silenced:  # "stop" is an answer: no
+        voice_debug.emit("tool", "confirm", text=prompt, approved=False)
+        return Declined("")
     # The usual hint words can turn a short "yeah" into something else.
     answer = record_voice(console, session, follow_up=True, hotwords=_YES_NO_HINT)
-    words = re.sub(r"[^\w\s]", "", answer.lower()) if isinstance(answer, str) else ""
+    words = _plain_words(answer) if isinstance(answer, str) else ""
     approved = " ".join(w for w in words.split() if w != "jarvis") in _YES
     voice_debug.emit("tool", "confirm", text=prompt, approved=approved)
     if approved:
@@ -511,11 +537,13 @@ def truthful_reply(content: str, answers: list[bool | Declined]) -> str:
 def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
     """Synthesize and play text, reusing a healthy backend for the session.
 
-    Returns True when the user cut the reply off by saying the wake word.
+    Returns True when the user cut the reply off by saying the wake word. After
+    a stop phrase it returns False and ``session.silenced`` is set.
     """
     from openjarvis.speech.voice_io import play_wav
 
     active_session = session or VoiceSession()
+    active_session.silenced = False
 
     # Resolved before the loop: a bad config value must surface as a config
     # error, not be swallowed by the per-backend fallback handler below.
@@ -548,7 +576,7 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
         if detector is not None:
             watcher = threading.Thread(
                 target=_watch_for_barge_in,
-                args=(detector, active_session.get_wake_threshold(), done, interrupted),
+                args=(active_session, detector, text, done, interrupted),
                 name="voice-barge-in",
                 daemon=True,
             )
@@ -571,7 +599,7 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
                 watcher.join(timeout=1.0)
         if interrupted.is_set():
             voice_debug.emit("play", "interrupted")
-        return interrupted.is_set()
+        return interrupted.is_set() and not active_session.silenced
 
     voice_debug.emit("tts", "error", error="No voice backend available")
     console.print(
@@ -582,19 +610,82 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
 
 
 def _watch_for_barge_in(
-    detector: Any, threshold: float, done: threading.Event, hit: threading.Event
+    session: VoiceSession,
+    detector: Any,
+    reply: str,
+    done: threading.Event,
+    hit: threading.Event,
 ) -> None:
-    """Listen for the wake word while a reply plays; on a hit, stop playback."""
+    """Listen for the wake word or a stop phrase while ``reply`` plays.
+
+    Either one stops playback and sets ``hit``.
+    """
     from openjarvis.speech.voice_io import stop_playback, wait_for_wake_word
 
+    recent: deque[bytes] = deque(maxlen=_STOP_WINDOW_FRAMES)
+    threading.Thread(
+        target=_watch_for_stop_phrase,
+        args=(session, reply, recent, done, hit),
+        name="voice-stop-phrase",
+        daemon=True,
+    ).start()
     try:
-        if wait_for_wake_word(detector, threshold=threshold, stop=done, stage="barge"):
+        if wait_for_wake_word(
+            detector,
+            threshold=session.get_wake_threshold(),
+            stop=done,
+            stage="barge",
+            on_audio=recent.append,
+        ):
             hit.set()
             stop_playback()
     except Exception as exc:
         voice_debug.emit("barge", "error", error=str(exc))
         # A mic failure must not break playback; the reply just can't be cut off.
         logger.debug("Barge-in listener failed", exc_info=True)
+
+
+def _watch_for_stop_phrase(
+    session: VoiceSession,
+    reply: str,
+    recent: deque[bytes],
+    done: threading.Event,
+    hit: threading.Event,
+) -> None:
+    """Keep transcribing the latest audio; on a stop phrase, silence the reply."""
+    from openjarvis.speech.voice_io import _frames_to_wav, stop_playback
+
+    # The microphone hears the reply too, so its own words cannot silence it.
+    phrases = [p for p in _STOP_PHRASES if not _has_phrase(reply, p)]
+    try:
+        backend = session.get_stt_backend()
+        # Local only: a cloud backend would be sent, and bill, every reply.
+        if getattr(backend, "backend_id", "") != "faster-whisper":
+            return
+        while not done.wait(0.1) and not hit.is_set():
+            frames = list(recent)
+            if len(frames) < _STOP_WINDOW_FRAMES // 2:
+                continue
+            # No hint words: they make Whisper hear them in the reply's voice.
+            heard = backend.transcribe(
+                _frames_to_wav(frames, 16000),
+                format="wav",
+                language=session.get_stt_language(),
+            ).text
+            if done.is_set() or hit.is_set():
+                return
+            if any(_has_phrase(heard, p) for p in phrases):
+                voice_debug.emit("barge", "stop phrase", text=heard)
+                session.silenced = True
+                hit.set()
+                stop_playback()
+    except Exception as exc:
+        voice_debug.emit("barge", "error", error=str(exc))
+        logger.debug("Stop-phrase listener failed", exc_info=True)
+
+
+def _has_phrase(text: str, phrase: str) -> bool:
+    return f" {phrase} " in f" {' '.join(_plain_words(text).split())} "
 
 
 def _speakable(text: str) -> str:

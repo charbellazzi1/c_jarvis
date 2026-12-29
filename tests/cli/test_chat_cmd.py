@@ -354,6 +354,61 @@ class TestVoiceInput:
         assert said.call_args.args[0].startswith("Add Lunch?")
 
     @pytest.mark.parametrize(
+        ("follow_up", "audio", "wake_mode", "beeps", "played"),
+        [
+            (False, b"wav", True, True, ["wake", "heard"]),
+            (True, b"wav", True, True, ["follow_up", "heard"]),
+            (True, b"", True, True, ["follow_up"]),
+            (False, b"wav", True, False, []),
+            (False, b"wav", False, True, []),  # push-to-talk
+        ],
+    )
+    def test_beeps_say_when_jarvis_listens(
+        self, follow_up, audio, wake_mode, beeps, played
+    ) -> None:
+        config = JarvisConfig()
+        config.speech.beeps = beeps
+        session = VoiceSession(config)
+        session._wake_detector = object() if wake_mode else None
+        backend = MagicMock()
+        backend.transcribe.return_value = SimpleNamespace(text="hi")
+        with (
+            patch.object(session, "get_stt_backend", return_value=backend),
+            patch(
+                "openjarvis.speech.voice_io.record_until_silence", return_value=audio
+            ),
+            patch("openjarvis.speech.voice_io.play_beep") as beep,
+        ):
+            record_voice(MagicMock(), session, follow_up=follow_up)
+        assert [call.args[0] for call in beep.call_args_list] == played
+
+    def test_stop_right_after_the_wake_word_is_not_a_request(self) -> None:
+        session = VoiceSession(JarvisConfig())
+        backend = MagicMock()
+        backend.transcribe.return_value = SimpleNamespace(text="Shut up, Jarvis!")
+        with (
+            patch.object(session, "get_stt_backend", return_value=backend),
+            patch(
+                "openjarvis.speech.voice_io.record_until_silence", return_value=b"wav"
+            ),
+        ):
+            assert record_voice(MagicMock(), session) is None
+
+    def test_stop_during_a_confirmation_question_is_a_no(self) -> None:
+        session = VoiceSession(JarvisConfig())
+
+        def silenced(*args) -> bool:
+            session.silenced = True
+            return False
+
+        with (
+            patch("openjarvis.cli._voice_chat.speak", side_effect=silenced),
+            patch("openjarvis.cli._voice_chat.record_voice") as record,
+        ):
+            assert not confirm_by_voice("Add Lunch?", MagicMock(), session)
+        record.assert_not_called()
+
+    @pytest.mark.parametrize(
         ("answers", "expected"),
         [
             ([], "Done."),

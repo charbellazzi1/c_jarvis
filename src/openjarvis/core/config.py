@@ -1651,6 +1651,8 @@ class SpeechConfig:
     # In wake mode, keep listening this long after a reply so the conversation
     # can continue without the wake word. 0 turns it off.
     follow_up_seconds: float = 6.0
+    # In wake mode, beep when listening starts and when the request was heard.
+    beeps: bool = True
 
 
 @dataclass(slots=True)

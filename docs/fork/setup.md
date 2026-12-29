@@ -64,8 +64,9 @@ Settings we added to `[speech]` (defined in `SpeechConfig`,
 | `hotwords` | empty | Words you often say, so they are misheard less |
 | `wake_model` | `hey_jarvis` | openWakeWord model name, or a path to an `.onnx` file |
 | `wake_threshold` | `0.5` | 0 to 1. Raise it if Jarvis wakes by accident |
-| `barge_in` | `true` | Saying the wake word cuts off a reply |
+| `barge_in` | `true` | Saying the wake word or a stop phrase cuts off a reply |
 | `follow_up_seconds` | `6.0` | How long it keeps listening after a reply. `0` turns it off |
+| `beeps` | `true` | Beep when it starts listening and when it heard you (`--wake` only) |
 
 ## Personal files
 

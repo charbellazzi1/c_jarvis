@@ -16,7 +16,7 @@ The Python package, the `jarvis` command and the import paths are still named `o
 | Part | What it does | Main code |
 |---|---|---|
 | [Setup](docs/fork/setup.md) | Install it, and the settings we use | `pyproject.toml`, `config.toml` |
-| [Wake word and conversation](docs/fork/wake-word.md) | "Hey Jarvis", interrupting a reply, follow-up questions | [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py), [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
+| [Wake word and conversation](docs/fork/wake-word.md) | "Hey Jarvis", beeps, interrupting or silencing a reply, follow-up questions | [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py), [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
 | [Listening](docs/fork/listening.md) | Knows when you stop talking in a noisy room; fewer misheard words | [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
 | [Speaking](docs/fork/speaking.md) | Kokoro voices without PyTorch; no "asterisk" read aloud; starts sooner | [`kokoro_onnx_tts.py`](src/openjarvis/speech/kokoro_onnx_tts.py) |
 | [Debug page](docs/fork/debug-page.md) | Shows every step live in the browser, from wake word to reply | [`voice_debug.py`](src/openjarvis/core/voice_debug.py) |
