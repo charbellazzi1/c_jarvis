@@ -8,6 +8,7 @@ import threading
 import time
 import wave
 from pathlib import Path
+from typing import Callable
 
 from openjarvis.core import voice_debug
 
@@ -174,8 +175,12 @@ _WAKE_CHUNK = 1280  # openWakeWord scores 80 ms frames of 16 kHz audio
 _NEAR_MISS_SCORE = 0.2  # debug page: report rejected peaks above this
 
 
-def load_wake_detector(model: str) -> object:
-    """Load an openWakeWord detector for a pretrained name or a local .onnx path."""
+def load_wake_detector(model: str, voice_model: str = "") -> object:
+    """Load an openWakeWord detector for a pretrained name or a local .onnx path.
+
+    ``voice_model`` is a file from scripts/train_wake_voice.py, tuned to one voice.
+    Sounds that ``model`` finds even slightly likely are then scored by it instead.
+    """
     try:
         with _openwakeword_lock:
             from openwakeword.model import Model
@@ -193,7 +198,16 @@ def load_wake_detector(model: str) -> object:
     # files already on disk are skipped. An empty list would download every
     # official model, so a custom path is passed too: it matches none of them.
     download_models(model_names=[model])
-    return Model(wakeword_models=[model], inference_framework="onnx")
+    if not voice_model:
+        return Model(wakeword_models=[model], inference_framework="onnx")
+    voice_path = Path(voice_model).expanduser()
+    if not voice_path.is_file():
+        raise RuntimeError(f"wake_voice_model not found: {voice_path}")
+    return Model(
+        wakeword_models=[model],
+        inference_framework="onnx",
+        custom_verifier_models={Path(model).stem: str(voice_path)},
+    )
 
 
 def wait_for_wake_word(
@@ -203,12 +217,14 @@ def wait_for_wake_word(
     sample_rate: int = _SAMPLE_RATE,
     stop: threading.Event | None = None,
     stage: str = "wake",
+    on_audio: Callable[[bytes], None] | None = None,
 ) -> bool:
     """Block until ``detector`` scores a mic frame at or above ``threshold``.
 
     Returns True on a detection, or False once ``stop`` is set (checked every
     80 ms frame), which lets the caller listen only while a reply plays, or
     until a reminder is due. ``stage`` is the name shown on the debug page.
+    ``on_audio`` also receives every frame, as 16-bit PCM; it must be quick.
     """
     try:
         import numpy as np
@@ -232,6 +248,8 @@ def wait_for_wake_word(
     ) as stream:
         while stop is None or not stop.is_set():
             raw, _ = stream.read(_WAKE_CHUNK)
+            if on_audio is not None:
+                on_audio(bytes(raw))
             scores = detector.predict(np.frombuffer(bytes(raw), dtype=np.int16))
             score = max(scores.values(), default=0.0)
             if voice_debug.enabled():
@@ -260,6 +278,32 @@ def stop_playback() -> None:
     import sounddevice as sd
 
     sd.stop()
+
+
+# Tones in Hz, then loudness (0-1).
+_BEEPS = {
+    "wake": ((660, 990), 0.25),  # rising: speak now
+    "heard": ((990, 660), 0.25),  # falling: got it, working on it
+    "follow_up": ((660,), 0.12),  # soft: anything else?
+}
+_BEEP_TONE_SECONDS = 0.08
+
+
+def play_beep(name: str) -> None:
+    """Start a short beep and return at once, so that no speech is missed."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+
+        rate = 24000
+        tones, volume = _BEEPS[name]
+        t = np.arange(int(rate * _BEEP_TONE_SECONDS)) / rate
+        # Fading each tone in and out avoids clicks.
+        fade = np.sin(np.pi * t / _BEEP_TONE_SECONDS)
+        wave_data = [volume * fade * np.sin(2 * np.pi * hz * t) for hz in tones]
+        sd.play(np.concatenate(wave_data).astype("float32"), rate)
+    except Exception:  # a missing beep must not stop the conversation
+        logger.debug("Beep failed", exc_info=True)
 
 
 def _frames_to_wav(frames: list[bytes], sample_rate: int) -> bytes:
@@ -328,4 +372,4 @@ def play_wav(audio: bytes, sample_rate: int = 24000) -> None:
     sd.wait()
 
 
-__all__ = ["play_audio_file", "play_wav", "record_until_silence"]
+__all__ = ["play_audio_file", "play_beep", "play_wav", "record_until_silence"]

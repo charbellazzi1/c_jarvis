@@ -73,11 +73,15 @@ def current_time_section(configured: str = "", now: Optional[datetime] = None) -
     label = (
         f"{name} ({_offset(local.utcoffset())})" if name else _offset(local.utcoffset())
     )
+    days = [f"{local + timedelta(days=i):%A %Y-%m-%d}" for i in range(8)]
+    days[7] = f"next {days[7]}"
     return (
         "## Current Time\n\n"
         f"The user's time zone is {label}. "
         f"Their current local time is {local.strftime('%A %Y-%m-%d %H:%M')}. "
         "Unless the user asks otherwise, convert timestamps from tools to "
         "the user's time zone and label them with that zone or UTC offset. "
-        "Preserve date-only values and all-day event dates."
+        "Preserve date-only values and all-day event dates.\n"
+        # Small models get "tomorrow" and "Saturday" wrong when they work it out.
+        f"Dates: today {days[0]}, tomorrow {days[1]}, {', '.join(days[2:])}."
     )

@@ -116,3 +116,11 @@ def test_dst_and_fractional_offsets(zone, now, offset, local):
     section = current_time_section(zone, now=now)
     assert offset in section
     assert local in section
+
+
+def test_coming_dates_are_listed_across_the_new_year():
+    new_years_eve = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
+    section = current_time_section("Asia/Beirut", now=new_years_eve)
+    assert "today Thursday 2026-12-31, tomorrow Friday 2027-01-01" in section
+    assert "Saturday 2027-01-02" in section
+    assert section.endswith("next Thursday 2027-01-07.")

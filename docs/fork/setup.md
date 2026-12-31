@@ -62,10 +62,16 @@ Settings we added to `[speech]` (defined in `SpeechConfig`,
 | Setting | Default | Meaning |
 |---|---|---|
 | `hotwords` | empty | Words you often say, so they are misheard less |
+| `[engine.ollama] think` | `false` | Let Qwen think before answering. Raise `[intelligence] max_tokens` too (we use 4096) |
 | `wake_model` | `hey_jarvis` | openWakeWord model name, or a path to an `.onnx` file |
 | `wake_threshold` | `0.5` | 0 to 1. Raise it if Jarvis wakes by accident |
-| `barge_in` | `true` | Saying the wake word cuts off a reply |
+| `wake_voice_model` | empty | File from `scripts/train_wake_voice.py` that tunes the wake word to your voice |
+| `voice_profile` | empty | File from the same script. Requests in another voice are then ignored |
+| `voice_match_threshold` | `0.3` | Lower it if Jarvis ignores you, raise it if it answers others |
+| `barge_in` | `true` | Saying the wake word or a stop phrase cuts off a reply |
 | `follow_up_seconds` | `6.0` | How long it keeps listening after a reply. `0` turns it off |
+| `save_chats` | `false` | Save voice conversations on this computer ([details](chat-history.md)) |
+| `beeps` | `true` | Beep when it starts listening and when it heard you (`--wake` only) |
 
 ## Personal files
 

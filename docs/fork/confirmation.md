@@ -26,6 +26,7 @@ If it raises `ValueError`, the call is rejected without asking, for example for 
   not.
 - It uses its own hint words (`_YES_NO_HINT`), because the usual ones garbled short answers.
 - It waits `follow_up_seconds` for an answer, or 6 seconds if that is 0.
+- After a plain no, the same question is not asked again for that request, even if the model tries.
 - Only one question is asked at a time, even when tools run in parallel.
 - Typed chat still asks on the keyboard.
 

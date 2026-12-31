@@ -2,7 +2,7 @@
 # Install: see docs/fork/autostart.md, which replaces @REPO@.
 [Unit]
 Description=Jarvis voice assistant
-After=graphical-session.target pipewire.service wireplumber.service
+After=graphical-session.target pipewire.service wireplumber.service ollama.service
 PartOf=graphical-session.target
 # Keep trying, e.g. until a microphone is plugged in.
 StartLimitIntervalSec=0

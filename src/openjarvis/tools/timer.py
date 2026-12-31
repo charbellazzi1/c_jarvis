@@ -85,9 +85,20 @@ class TimerTool(BaseTool):
                         "type": "string",
                         "enum": ["set", "list", "cancel"],
                     },
+                    "hours": {
+                        "type": "number",
+                        "description": "For set. Added to minutes and seconds.",
+                    },
+                    "minutes": {
+                        "type": "number",
+                        "description": (
+                            "For set, e.g. 'an hour and a quarter' is hours 1,"
+                            " minutes 15."
+                        ),
+                    },
                     "seconds": {
-                        "type": "integer",
-                        "description": "For set: delay in seconds (10 minutes = 600).",
+                        "type": "number",
+                        "description": "For set. Only if the user said seconds.",
                     },
                     "label": {
                         "type": "string",
@@ -109,7 +120,12 @@ class TimerTool(BaseTool):
         action = params.get("action")
         try:
             if action == "set":
-                content = self._set(params.get("seconds"), params.get("label"))
+                content = self._set(
+                    params.get("hours"),
+                    params.get("minutes"),
+                    params.get("seconds"),
+                    params.get("label"),
+                )
             elif action == "list":
                 content = self._list()
             elif action == "cancel":
@@ -120,12 +136,13 @@ class TimerTool(BaseTool):
             return ToolResult(tool_name="timer", content=f"Error: {exc}", success=False)
         return ToolResult(tool_name="timer", content=content, success=True)
 
-    def _set(self, seconds: Any, label: Any) -> str:
-        if seconds is None:
-            raise ValueError("seconds is required to set a timer")
-        delay = int(seconds)
+    def _set(self, hours: Any, minutes: Any, seconds: Any, label: Any) -> str:
+        parts = [float(part or 0) for part in (hours, minutes, seconds)]
+        if any(part < 0 for part in parts):
+            raise ValueError("hours, minutes and seconds cannot be negative")
+        delay = int(parts[0] * 3600 + parts[1] * 60 + parts[2])
         if not 0 < delay <= _MAX_SECONDS:
-            raise ValueError("seconds must be between 1 and 86400 (24 hours)")
+            raise ValueError("give a time from 1 second to 24 hours")
         name = str(label or "").strip() or f"{_spoken(delay)} timer"
         with self._lock:
             timer_id = next(self._ids)

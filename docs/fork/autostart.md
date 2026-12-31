@@ -19,6 +19,17 @@ systemctl --user enable --now jarvis-voice
 It runs `jarvis chat --wake` through `zsh -ic`, so API keys set in `~/.zshrc` are found. With another shell,
 change that line.
 
+With a local model, also start Ollama at login (this expects it in `~/.local/bin`):
+
+```bash
+cp deploy/systemd/ollama.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now ollama
+```
+
+In `--wake` mode Jarvis never swaps a missing engine for another one, so a stopped Ollama cannot send emails to a cloud model. It
+stops instead, and the service tries again after 30 seconds.
+
 ## Use
 
 | To | Run |

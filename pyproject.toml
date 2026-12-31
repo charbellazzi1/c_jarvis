@@ -142,6 +142,7 @@ voice = [
 voice-lite = [
     "openwakeword>=0.6",
     "onnxruntime>=1.16",
+    "kaldi-native-fbank>=1.24",
     "kokoro-onnx>=0.4",
     "soundfile>=0.12",
     "sounddevice>=0.5",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import pytest
 
@@ -100,7 +101,7 @@ def test_wake_word_during_a_reply_stops_it(monkeypatch):
     playing = threading.Event()  # the first chunk has started
     stop_done = threading.Event()  # the listener has stopped playback
 
-    def hear_during_first_chunk(detector, threshold, stop, stage):
+    def hear_during_first_chunk(detector, **kwargs):
         return playing.wait(1)
 
     def play(audio, **kwargs):
@@ -122,6 +123,48 @@ def test_wake_word_during_a_reply_stops_it(monkeypatch):
     assert speak(text, _Console(), session) is True
     assert stopped == [True]
     assert played == [b"First sentence is here."]  # the rest is never played
+
+
+@pytest.mark.parametrize(
+    ("reply", "heard", "backend_id", "silenced"),
+    [
+        ("It is sunny.", "sunny shut up, Jarvis!", "faster-whisper", True),
+        ("It is sunny.", "Stop.", "faster-whisper", True),
+        ("It is sunny.", "it is sunny, unstoppable", "faster-whisper", False),
+        ("The bus stop is near.", "the bus stop", "faster-whisper", False),
+        ("It is sunny.", "Stop.", "openai", False),  # never sent to a cloud
+    ],
+)
+def test_stop_phrase_silences_a_reply(monkeypatch, reply, heard, backend_id, silenced):
+    session = _session(monkeypatch, _Backend())
+    session._wake_detector = object()
+    stopped = threading.Event()
+
+    class _Whisper:
+        def transcribe(self, audio, **kwargs):
+            return SimpleNamespace(text=heard)
+
+    whisper = _Whisper()
+    whisper.backend_id = backend_id
+    monkeypatch.setattr(session, "get_stt_backend", lambda: whisper)
+    monkeypatch.setattr(session, "get_stt_language", lambda: "en")
+
+    def listen(detector, *, stop, on_audio, **kwargs):
+        for _ in range(25):
+            on_audio(b"\0" * 2560)
+        stop.wait(2)
+        return False
+
+    monkeypatch.setattr("openjarvis.speech.voice_io.wait_for_wake_word", listen)
+    monkeypatch.setattr("openjarvis.speech.voice_io.stop_playback", stopped.set)
+    monkeypatch.setattr(
+        "openjarvis.speech.voice_io.play_wav",
+        lambda audio, **kwargs: stopped.wait(2 if silenced else 0.4),
+    )
+
+    assert speak(reply, _Console(), session) is False  # not the wake word
+    assert session.silenced is silenced
+    assert stopped.is_set() is silenced
 
 
 def test_reply_plays_to_the_end_without_barge_in(monkeypatch):

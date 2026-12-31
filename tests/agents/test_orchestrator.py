@@ -1040,3 +1040,13 @@ class TestOrchestratorLoopGuardPerRun:
             result = agent.run("What is 2+2?")
             assert result.tool_results[0].success is True
             assert result.tool_results[0].content == "4"
+
+
+@pytest.mark.parametrize(("empty", "calls", "answer"), [(1, 2, "Done"), (9, 3, "")])
+def test_an_empty_answer_is_asked_again(empty, calls, answer):
+    engine = MagicMock()
+    replies = [{"content": ""}] * empty + [{"content": "Done"}]
+    engine.generate.side_effect = replies
+    agent = OrchestratorAgent(engine, "m", tools=[_CalculatorStub()])
+    assert agent.run("hi").content == answer
+    assert engine.generate.call_count == calls

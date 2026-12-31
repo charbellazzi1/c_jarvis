@@ -1,0 +1,17 @@
+# Runs local models at login, for one user, from an Ollama unpacked in ~/.local.
+# Install: see docs/fork/autostart.md.
+[Unit]
+Description=Ollama (local models)
+Before=jarvis-voice.service
+
+[Service]
+# Keeps unfinished downloads, which Ollama otherwise deletes when it starts.
+Environment=OLLAMA_NOPRUNE=1
+ExecStart=%h/.local/bin/ollama serve
+# Counts as started only once it answers, so that Jarvis finds it.
+ExecStartPost=/usr/bin/curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:11434/api/version
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

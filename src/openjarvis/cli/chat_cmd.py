@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.markup import escape
 
+from openjarvis.cli._chat_log import ChatLog
 from openjarvis.cli._runtime_panel import runtime_cli_options
 from openjarvis.cli._tool_names import resolve_tool_names
 from openjarvis.cli._voice_chat import (
@@ -210,6 +211,10 @@ def chat(
 
     register_builtin_models()
 
+    # Hands-free, nobody would see that a cloud engine replaced a local one, and
+    # emails would go there. An explicit engine is never substituted.
+    if wake_mode:
+        engine_key = engine_key or config.engine.default or None
     resolved = get_engine(config, engine_key)
     if resolved is None:
         console.print("[red]No inference engine available.[/red]")
@@ -280,10 +285,14 @@ def chat(
         click.get_current_context().call_on_close(voice_debug.stop)
         voice_debug.trace_engine(engine)
         voice_debug.trace_bus(bus)
+    chat_log = ChatLog() if voice_mode and config.speech.save_chats else None
+    if chat_log is not None:
+        chat_log.trace_engine(engine)
 
     # Resolve agent (optional)
     agent = None
     voice_answers: list[bool | Declined] = []  # this turn's confirmations
+    refused: set[str] = set()  # this turn's questions answered with a plain no
     mcp_clients: list = []
     context = click.get_current_context()
     context.call_on_close(lambda: _close_mcp_clients(mcp_clients))
@@ -336,10 +345,15 @@ def chat(
                     def _confirm(prompt: str) -> bool | Declined:
                         with confirm_lock:
                             if voice_session is not None:
+                                if prompt in refused:
+                                    # Small models try again after a plain no.
+                                    return Declined("")
                                 answer = confirm_by_voice(
                                     prompt, console, voice_session
                                 )
                                 voice_answers.append(answer)
+                                if not answer and not getattr(answer, "reply", ""):
+                                    refused.add(prompt)
                                 return answer
                             return _confirm_typed(prompt)
 
@@ -542,6 +556,8 @@ def chat(
                 read_input = record_voice
             else:
                 read_input = read_wake_input if wake_mode else read_voice_input
+            if chat_log is not None and not (follow_up or barged_in):
+                chat_log.new_conversation()
             if follow_up and not barged_in:
                 result = record_voice(console, voice_session, follow_up=True)
             else:
@@ -610,6 +626,8 @@ def chat(
         # Add user message
         history.append(Message(role=Role.USER, content=user_input))
         voice_debug.emit("request", "text", text=user_input)
+        if chat_log is not None:
+            chat_log.calls.clear()
 
         generation_history = history
         agent_context_message = None
@@ -658,11 +676,14 @@ def chat(
                     if msg.role != Role.SYSTEM:
                         agent_context.conversation.add(msg)
                 voice_answers.clear()
+                refused.clear()
                 response = agent.run(user_input, context=agent_context)
                 content = (
                     response.content if hasattr(response, "content") else str(response)
                 )
                 content = truthful_reply(content, voice_answers)
+                if voice_mode and not content.strip():
+                    content = "Sorry, I have no answer to that. Please ask me again."
             else:
                 result = engine.generate(
                     generation_history,
@@ -676,13 +697,20 @@ def chat(
                 )
 
             history.append(Message(role=Role.ASSISTANT, content=content))
+            if chat_log is not None and voice_session is not None:
+                # Before speaking, so a crash or restart mid-reply loses nothing.
+                chat_log.save(user_input, content, voice_session.voice_score)
             console.print()
             console.print(Markdown(content))
             console.print()
             if voice_mode:
                 assert voice_session is not None
                 barged_in = speak(content, console, voice_session)
-                follow_up = wake_mode and voice_session.follow_up_seconds() > 0
+                follow_up = (
+                    wake_mode
+                    and voice_session.follow_up_seconds() > 0
+                    and not voice_session.ended
+                )
 
             publish_completed_exchange(
                 bus,
@@ -711,7 +739,11 @@ def chat(
                     console,
                     voice_session,
                 )
-                follow_up = wake_mode and voice_session.follow_up_seconds() > 0
+                follow_up = (
+                    wake_mode
+                    and voice_session.follow_up_seconds() > 0
+                    and not voice_session.ended
+                )
 
 
 __all__ = ["chat"]

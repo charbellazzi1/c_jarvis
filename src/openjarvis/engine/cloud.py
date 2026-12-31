@@ -967,6 +967,10 @@ class CloudEngine(InferenceEngine):
             declarations = _convert_tools_to_google(raw_tools)
             config.tools = [{"function_declarations": declarations}]
 
+        # Google returns a summary of the model's thinking, not the thinking itself
+        if kwargs.pop("include_thoughts", False):
+            config.thinking_config = genai_types.ThinkingConfig(include_thoughts=True)
+
         # Apply structured output / JSON mode for Google
         response_format = kwargs.pop("response_format", None)
         if response_format is not None:
@@ -987,6 +991,7 @@ class CloudEngine(InferenceEngine):
 
         # Extract text and function_call parts from response
         text_parts: list[str] = []
+        thoughts: list[str] = []
         tool_calls: list[Dict[str, Any]] = []
         candidates = getattr(resp, "candidates", None)
         if candidates:
@@ -1006,6 +1011,8 @@ class CloudEngine(InferenceEngine):
                         tc_dict["thought_signature"] = sig
                         self._thought_sigs[tc_dict["id"]] = sig
                     tool_calls.append(tc_dict)
+                elif getattr(part, "thought", None) is True:
+                    thoughts.append(part.text or "")  # never part of the answer
                 elif hasattr(part, "text") and part.text:
                     text_parts.append(part.text)
 
@@ -1037,6 +1044,8 @@ class CloudEngine(InferenceEngine):
 
         if tool_calls:
             result["tool_calls"] = tool_calls
+        if thoughts:
+            result["thoughts"] = "\n".join(thoughts)
 
         return result
 

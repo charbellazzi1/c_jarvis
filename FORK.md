@@ -16,7 +16,9 @@ The Python package, the `jarvis` command and the import paths are still named `o
 | Part | What it does | Main code |
 |---|---|---|
 | [Setup](docs/fork/setup.md) | Install it, and the settings we use | `pyproject.toml`, `config.toml` |
-| [Wake word and conversation](docs/fork/wake-word.md) | "Hey Jarvis", interrupting a reply, follow-up questions | [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py), [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
+| [Wake word and conversation](docs/fork/wake-word.md) | "Hey Jarvis", beeps, interrupting or silencing a reply, follow-up questions | [`_voice_chat.py`](src/openjarvis/cli/_voice_chat.py), [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
+| [Your voice only](docs/fork/wake-word.md#recording-your-voice) | Tunes the wake word to you and ignores other voices | [`voice_match.py`](src/openjarvis/speech/voice_match.py), [`train_wake_voice.py`](scripts/train_wake_voice.py) |
+| [Chat history](docs/fork/chat-history.md) | Saves conversations with every model call, and a page to read them | [`_chat_log.py`](src/openjarvis/cli/_chat_log.py), [`chat_history.py`](scripts/chat_history.py) |
 | [Listening](docs/fork/listening.md) | Knows when you stop talking in a noisy room; fewer misheard words | [`voice_io.py`](src/openjarvis/speech/voice_io.py) |
 | [Speaking](docs/fork/speaking.md) | Kokoro voices without PyTorch; no "asterisk" read aloud; starts sooner | [`kokoro_onnx_tts.py`](src/openjarvis/speech/kokoro_onnx_tts.py) |
 | [Debug page](docs/fork/debug-page.md) | Shows every step live in the browser, from wake word to reply | [`voice_debug.py`](src/openjarvis/core/voice_debug.py) |
@@ -58,7 +60,9 @@ Useful when merging a newer OpenJarvis. Every other file we added is new.
 | `src/openjarvis/speech/voice_io.py` | Voice detection, wake word listening |
 | `src/openjarvis/speech/__init__.py`, `_tts_discovery.py` | Register `kokoro_onnx`; warn when the chosen voice is unavailable |
 | `src/openjarvis/core/config.py` | New `[speech]` settings |
-| `src/openjarvis/engine/cloud.py` | Gemini retries |
+| `src/openjarvis/engine/ollama.py`, `_discovery.py` | `think` setting; returns the thinking |
+| `src/openjarvis/engine/cloud.py` | Gemini retries; thinking summaries |
+| `src/openjarvis/agents/orchestrator.py` | Asks again when the model answers with nothing |
 | `src/openjarvis/tools/_stubs.py` | `confirmation_prompt()` and `Declined` |
 | `src/openjarvis/tools/__init__.py` | Load our tools |
 | `src/openjarvis/security/capabilities.py` | Permissions for our tools |

@@ -97,6 +97,7 @@ function summary(e) {
     case "stt/done": return d.text ? `"${d.text}" (${d.language ?? "?"})` : "(no words)";
     case "play/start": return "Speaking…";
     case "play/done": return "Finished playing";
+    case "barge/stop phrase": return `Told to stop: “${d.text}”`;
     case "play/interrupted": return "You cut the reply off";
   }
   return d.text ?? d.details?.tool ?? e.event;
