@@ -1658,6 +1658,10 @@ class SpeechConfig:
     # In wake mode, keep listening this long after a reply so the conversation
     # can continue without the wake word. 0 turns it off.
     follow_up_seconds: float = 6.0
+    # Save voice conversations as text in ~/.openjarvis/chat-history/, one file a
+    # day, with everything the model saw: prompt, tools and their results, which can
+    # be emails. They stay on this computer. Read them with scripts/chat_history.py.
+    save_chats: bool = False
     # In wake mode, beep when listening starts and when the request was heard.
     beeps: bool = True
 

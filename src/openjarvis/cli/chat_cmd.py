@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.markup import escape
 
+from openjarvis.cli._chat_log import ChatLog
 from openjarvis.cli._runtime_panel import runtime_cli_options
 from openjarvis.cli._tool_names import resolve_tool_names
 from openjarvis.cli._voice_chat import (
@@ -280,6 +281,9 @@ def chat(
         click.get_current_context().call_on_close(voice_debug.stop)
         voice_debug.trace_engine(engine)
         voice_debug.trace_bus(bus)
+    chat_log = ChatLog() if voice_mode and config.speech.save_chats else None
+    if chat_log is not None:
+        chat_log.trace_engine(engine)
 
     # Resolve agent (optional)
     agent = None
@@ -542,6 +546,8 @@ def chat(
                 read_input = record_voice
             else:
                 read_input = read_wake_input if wake_mode else read_voice_input
+            if chat_log is not None and not (follow_up or barged_in):
+                chat_log.new_conversation()
             if follow_up and not barged_in:
                 result = record_voice(console, voice_session, follow_up=True)
             else:
@@ -610,6 +616,8 @@ def chat(
         # Add user message
         history.append(Message(role=Role.USER, content=user_input))
         voice_debug.emit("request", "text", text=user_input)
+        if chat_log is not None:
+            chat_log.calls.clear()
 
         generation_history = history
         agent_context_message = None
@@ -676,13 +684,20 @@ def chat(
                 )
 
             history.append(Message(role=Role.ASSISTANT, content=content))
+            if chat_log is not None and voice_session is not None:
+                # Before speaking, so a crash or restart mid-reply loses nothing.
+                chat_log.save(user_input, content, voice_session.voice_score)
             console.print()
             console.print(Markdown(content))
             console.print()
             if voice_mode:
                 assert voice_session is not None
                 barged_in = speak(content, console, voice_session)
-                follow_up = wake_mode and voice_session.follow_up_seconds() > 0
+                follow_up = (
+                    wake_mode
+                    and voice_session.follow_up_seconds() > 0
+                    and not voice_session.ended
+                )
 
             publish_completed_exchange(
                 bus,
@@ -711,7 +726,11 @@ def chat(
                     console,
                     voice_session,
                 )
-                follow_up = wake_mode and voice_session.follow_up_seconds() > 0
+                follow_up = (
+                    wake_mode
+                    and voice_session.follow_up_seconds() > 0
+                    and not voice_session.ended
+                )
 
 
 __all__ = ["chat"]

@@ -26,6 +26,8 @@ _GOODBYES = frozenset(
         "bye",
         "goodbye",
         "never mind",
+        "not now",
+        "thank you not now",
         "no",
         "no thank you",
         "no thanks",
@@ -43,11 +45,23 @@ _GOODBYES = frozenset(
 
 # Said while a reply plays, these silence it. On their own, they are not a request.
 _STOP_PHRASES = ("stop", "stop talking", "shut up", "be quiet", "thats enough")
+# These end the conversation at any time: during a reply, after it, or right after
+# the wake word. On their own only, except during a reply.
+_END_PHRASES = (
+    "end conversation",
+    "end the conversation",
+    "stop listening",
+    "go to sleep",
+    "goodbye jarvis",
+    "bye jarvis",
+)
 # How much of the latest microphone audio is searched for a stop phrase.
 _STOP_WINDOW_FRAMES = 25  # of 80 ms: 2 seconds
 
 # Ignored before a goodbye, as in "Fine, thank you, Jarvis."
-_POLITE_STARTS = frozenset({"ok", "okay", "fine", "good", "great", "perfect"})
+_POLITE_STARTS = frozenset(
+    {"ok", "okay", "fine", "good", "great", "perfect", "no", "nah"}
+)
 
 _YES_NO_HINT = "Yes. Yeah. No."
 
@@ -125,6 +139,8 @@ class VoiceSession:
         self._wake_detector: Any = None
         self._voice_matcher: Any = None
         self.silenced = False  # the last reply was cut off by a stop phrase
+        self.ended = False  # ... that also ends the conversation
+        self.voice_score: float | None = None  # of the last request
         # Held while a backend is resolved or warmed up, so a turn that starts
         # mid warm-up waits for the loaded model instead of loading a second copy.
         self.reminders: Any = None  # a ReminderWatcher, if reminders are on
@@ -509,7 +525,11 @@ def record_voice(
             while len(words) > 1 and words[0] in _POLITE_STARTS:
                 words = words[1:]
             said = " ".join(words)
-            if said in _STOP_PHRASES or (follow_up and said in _GOODBYES):
+            if (
+                said in _STOP_PHRASES
+                or said in _END_PHRASES
+                or (follow_up and said in _GOODBYES)
+            ):
                 return None
             return text
         console.print("[dim]Nothing heard — try again.[/dim]")
@@ -525,9 +545,10 @@ def record_voice(
 def _is_my_voice(audio: bytes, console: Any, session: VoiceSession) -> bool:
     """Whether to answer ``audio``: always, unless a voice profile is configured."""
     matcher = session.get_voice_matcher()
+    session.voice_score = None
     if matcher is None:
         return True
-    score = matcher.score(audio)
+    score = session.voice_score = matcher.score(audio)
     threshold = float(session._speech_config().voice_match_threshold)
     mine = score is not None and score >= threshold
     voice_debug.emit("record", "voice", score=score, threshold=threshold, mine=mine)
@@ -591,7 +612,7 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> bool:
     from openjarvis.speech.voice_io import play_wav
 
     active_session = session or VoiceSession()
-    active_session.silenced = False
+    active_session.silenced = active_session.ended = False
 
     # Resolved before the loop: a bad config value must surface as a config
     # error, not be swallowed by the per-backend fallback handler below.
@@ -704,7 +725,7 @@ def _watch_for_stop_phrase(
     from openjarvis.speech.voice_io import _frames_to_wav, stop_playback
 
     # The microphone hears the reply too, so its own words cannot silence it.
-    phrases = [p for p in _STOP_PHRASES if not _has_phrase(reply, p)]
+    phrases = [p for p in _STOP_PHRASES + _END_PHRASES if not _has_phrase(reply, p)]
     try:
         backend = session.get_stt_backend()
         # Local only: a cloud backend would be sent, and bill, every reply.
@@ -722,8 +743,10 @@ def _watch_for_stop_phrase(
             ).text
             if done.is_set() or hit.is_set():
                 return
-            if any(_has_phrase(heard, p) for p in phrases):
+            said = [p for p in phrases if _has_phrase(heard, p)]
+            if said:
                 voice_debug.emit("barge", "stop phrase", text=heard)
+                session.ended = any(p in _END_PHRASES for p in said)
                 session.silenced = True
                 hit.set()
                 stop_playback()

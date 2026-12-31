@@ -34,6 +34,9 @@ only while it is listening for a follow-up. Punctuation, "Jarvis" and a leading 
 "okay" or "fine" are ignored, but the rest must match exactly, so "no, what about Friday?" is still a question. Whisper
 also tends to hear "you" and "thank you" in plain noise, and the list catches those too.
 
+**Ending phrases.** `_END_PHRASES` ("end conversation", "stop listening", "go to sleep", "goodbye Jarvis"...) end the conversation
+at any point, also during a reply. "No" or "nah" in front is ignored. "Stop" is different: it only silences the reply.
+
 **Barge-in.** While a reply plays, `_watch_for_barge_in()` listens on a second thread and stops playback
 if it hears the wake word.
 

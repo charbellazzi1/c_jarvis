@@ -69,6 +69,7 @@ Settings we added to `[speech]` (defined in `SpeechConfig`,
 | `voice_match_threshold` | `0.3` | Lower it if Jarvis ignores you, raise it if it answers others |
 | `barge_in` | `true` | Saying the wake word or a stop phrase cuts off a reply |
 | `follow_up_seconds` | `6.0` | How long it keeps listening after a reply. `0` turns it off |
+| `save_chats` | `false` | Save voice conversations on this computer ([details](chat-history.md)) |
 | `beeps` | `true` | Beep when it starts listening and when it heard you (`--wake` only) |
 
 ## Personal files
