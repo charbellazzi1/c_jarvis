@@ -205,7 +205,9 @@ class TestVoiceInput:
             assert read_wake_input(MagicMock(), session) == "send me an email"
             assert read_wake_input(MagicMock(), session) == "send me an email"
 
-        load.assert_called_once_with("hey_jarvis")  # loaded once per session
+        load.assert_called_once_with(
+            "hey_jarvis", voice_model=""
+        )  # loaded once per session
         wait.assert_called_with(detector, threshold=0.5, stop=None)
         assert record.call_count == 2
 

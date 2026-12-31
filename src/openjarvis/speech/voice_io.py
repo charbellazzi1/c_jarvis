@@ -175,8 +175,12 @@ _WAKE_CHUNK = 1280  # openWakeWord scores 80 ms frames of 16 kHz audio
 _NEAR_MISS_SCORE = 0.2  # debug page: report rejected peaks above this
 
 
-def load_wake_detector(model: str) -> object:
-    """Load an openWakeWord detector for a pretrained name or a local .onnx path."""
+def load_wake_detector(model: str, voice_model: str = "") -> object:
+    """Load an openWakeWord detector for a pretrained name or a local .onnx path.
+
+    ``voice_model`` is a file from scripts/train_wake_voice.py, tuned to one voice.
+    Sounds that ``model`` finds even slightly likely are then scored by it instead.
+    """
     try:
         with _openwakeword_lock:
             from openwakeword.model import Model
@@ -194,7 +198,16 @@ def load_wake_detector(model: str) -> object:
     # files already on disk are skipped. An empty list would download every
     # official model, so a custom path is passed too: it matches none of them.
     download_models(model_names=[model])
-    return Model(wakeword_models=[model], inference_framework="onnx")
+    if not voice_model:
+        return Model(wakeword_models=[model], inference_framework="onnx")
+    voice_path = Path(voice_model).expanduser()
+    if not voice_path.is_file():
+        raise RuntimeError(f"wake_voice_model not found: {voice_path}")
+    return Model(
+        wakeword_models=[model],
+        inference_framework="onnx",
+        custom_verifier_models={Path(model).stem: str(voice_path)},
+    )
 
 
 def wait_for_wake_word(

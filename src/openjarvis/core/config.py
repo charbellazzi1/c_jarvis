@@ -1645,6 +1645,13 @@ class SpeechConfig:
     # name such as "hey_jarvis", or a path to a custom .onnx model.
     wake_model: str = "hey_jarvis"
     wake_threshold: float = 0.5  # 0-1; raise if it triggers by accident
+    # Optional second model that knows your voice, made by
+    # scripts/train_wake_voice.py. Load only files you made: it is a pickle.
+    wake_voice_model: str = ""
+    # Optional voice profile (same script). In wake mode, requests and follow-ups
+    # in another voice are then dropped before speech-to-text.
+    voice_profile: str = ""
+    voice_match_threshold: float = 0.3  # lower if it ignores you
     # In wake mode, saying the wake word while a reply plays cuts it off and
     # starts listening. Turn off if the reply's own voice triggers it.
     barge_in: bool = True

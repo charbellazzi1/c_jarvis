@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wake word recorder</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f4f6f7, #101517); --panel: light-dark(#fff, #181f22);
+  --line: light-dark(#d5dcdf, #2c373b); --text: light-dark(#172024, #e4ebed);
+  --dim: light-dark(#5a686e, #93a2a8); --accent: light-dark(#0a7488, #4fc3d9);
+  --bad: light-dark(#b3261e, #ff8a80);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+header, main { max-width: 1000px; margin: auto; padding: 16px 20px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding-bottom: 0; }
+header button { margin-left: auto; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 20px; margin: 0; }
+h3 { font-size: 13px; color: var(--dim); margin: 14px 0 4px; } h3:first-child { margin-top: 0; }
+.dim { color: var(--dim); } .bad { color: var(--bad); }
+main { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 14px; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+button { font: inherit; color: inherit; cursor: pointer; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+nav button { display: flex; justify-content: space-between; width: 100%; border-color: transparent; padding: 6px 8px; text-align: left; }
+nav button[aria-current] { border-color: var(--accent); }
+nav span, td { font-variant-numeric: tabular-nums; }
+#record { font-size: 18px; font-weight: 600; min-width: 190px; padding: 14px 24px; margin: 14px 14px 14px 0; border: 2px solid var(--accent); }
+#record.on { background: var(--bad); border-color: var(--bad); color: var(--bg); }
+meter { width: 160px; vertical-align: middle; }
+table { width: 100%; border-collapse: collapse; } td { border-top: 1px solid var(--line); padding: 8px 8px 8px 0; }
+audio { height: 34px; width: 230px; display: block; }
+td:last-child { text-align: right; padding-right: 0; }
+@media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Wake word recorder</h1><span class="dim">Jarvis is paused. Clips stay on this computer.</span><button id="finish">Finish</button></header>
+<main>
+  <nav class="panel" id="groups" aria-label="What to record"></nav>
+  <section class="panel">
+    <h2 id="title"></h2><div id="how"></div>
+    <button id="record">Record</button><span id="time" class="dim">or press the space bar</span>
+    <meter id="level" min="0" max="8000" aria-label="Microphone level" hidden></meter>
+    <div id="error" class="bad" role="alert"></div>
+    <p class="dim" id="hint"></p>
+    <table><tbody id="clips"></tbody></table>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const FOLDERS = {wake: 'Say "Hey Jarvis"', me: "You, other words", family: "Other people"};
+let state, group = "near", recording = false, busy = false;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+async function post(path) {
+  const reply = await fetch(path, {method: "POST", headers: {"X-Wake-Recorder": "1"}});
+  const data = await reply.json();
+  if (!reply.ok) throw new Error(data.error);
+  return data;
+}
+function fail(error) { $("error").textContent = "Something went wrong: " + error.message; }
+
+function draw() {
+  const now = state.groups.find(g => g.id === group), wake = now.folder === "wake";
+  const nav = [];
+  let folder;
+  for (const g of state.groups) {
+    if (g.folder !== folder) nav.push(el("h3", {textContent: FOLDERS[folder = g.folder]}));
+    const have = state.clips.filter(c => c.group === g.id).length;
+    const item = el("button", {disabled: recording, onclick: () => { group = g.id; draw(); }},
+      el("span", {textContent: g.title}),
+      el("span", {className: "dim", textContent: `${have >= g.want ? "✓ " : ""}${have}/${g.want}`}));
+    if (g.id === group) item.setAttribute("aria-current", "true");
+    nav.push(item);
+  }
+  $("groups").replaceChildren(...nav);
+  $("title").textContent = now.title;
+  $("how").textContent = now.how;
+  $("record").textContent = recording ? "■ Stop" : "● Record";
+  $("record").classList.toggle("on", recording);
+  $("level").hidden = !recording;
+  $("hint").textContent = wake
+    ? 'Record, say "Hey Jarvis" once, stop. A missed clip is still useful, so keep it if it sounds right.'
+    : "A clip that would wake Jarvis is useful here: it shows what to ignore.";
+  $("clips").replaceChildren(...state.clips.filter(c => c.group === group).reverse().map(c => {
+    const wakes = c.score >= 0.5;
+    const about = el("td", {}, el("div", {
+      textContent: `${wakes ? "Wakes Jarvis today" : "Does not wake Jarvis today"} (${c.score.toFixed(2)})`}));
+    for (const p of c.problems) about.append(el("div", {className: "bad", textContent: "Check: " + p}));
+    return el("tr", {},
+      el("td", {textContent: `#${+c.name.slice(-7, -4)}`}),
+      el("td", {}, el("audio", {controls: true, preload: "none", src: "/clip/" + c.name})),
+      el("td", {textContent: c.seconds + " s"}), about,
+      el("td", {}, el("button", {textContent: "Delete", ariaLabel: "Delete " + c.name, disabled: recording,
+        onclick: async () => {
+          if (!confirm("Delete this clip?")) return;
+          try { state = await post("/delete/" + c.name); draw(); } catch (e) { fail(e); }
+        }})));
+  }));
+}
+
+async function toggle() {
+  if (busy) return;
+  if (!recording && group === "family" && !confirm("Does everyone in the room agree to be recorded?")) return;
+  busy = true;
+  $("error").textContent = "";
+  document.querySelectorAll("audio").forEach(a => a.pause());
+  try {
+    if (recording) $("time").textContent = "Checking the clip…";
+    state = await post(recording ? "/stop" : "/start/" + group);
+    recording = !recording;
+  } catch (e) {
+    fail(e);
+    recording = false;
+  }
+  busy = false;
+  $("time").textContent = recording ? "0.0 s" : "or press the space bar";
+  draw();
+}
+$("record").onclick = toggle;
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || e.repeat || (e.target.closest("button, audio") && e.target.id !== "record")) return;
+  e.preventDefault();
+  toggle();
+});
+document.addEventListener("keyup", e => { if (e.code === "Space" && e.target.id === "record") e.preventDefault(); });
+$("finish").onclick = async () => {
+  try {
+    if (recording) await post("/stop");
+    await post("/finish");
+    document.body.replaceChildren(el("main", {}, el("p", {textContent: "Done. Your clips are saved. Jarvis comes back if it was running before. You can close this tab."})));
+    state = null;
+  } catch (e) { fail(e); }
+};
+setInterval(async () => {
+  if (!recording || busy) return;
+  try {
+    const now = await (await fetch("/level")).json();
+    if (!recording || busy) return;
+    $("time").textContent = now.seconds.toFixed(1) + " s";
+    $("level").value = now.level;
+  } catch (e) { fail(e); }
+}, 150);
+(async () => {
+  try {
+    const live = await (await fetch("/level")).json();
+    if (live.recording) { recording = true; group = live.recording; }
+    state = await (await fetch("/state")).json();
+    draw();
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

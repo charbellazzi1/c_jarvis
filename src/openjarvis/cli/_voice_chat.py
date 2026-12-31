@@ -123,6 +123,7 @@ class VoiceSession:
         self._voice_prefs: tuple[str, str, float] | None = None
         self._voice_warned: set[str] = set()
         self._wake_detector: Any = None
+        self._voice_matcher: Any = None
         self.silenced = False  # the last reply was cut off by a stop phrase
         # Held while a backend is resolved or warmed up, so a turn that starts
         # mid warm-up waits for the loaded model instead of loading a second copy.
@@ -292,8 +293,22 @@ class VoiceSession:
         if self._wake_detector is None:
             from openjarvis.speech.voice_io import load_wake_detector
 
-            self._wake_detector = load_wake_detector(self._speech_config().wake_model)
+            speech = self._speech_config()
+            self._wake_detector = load_wake_detector(
+                speech.wake_model, voice_model=getattr(speech, "wake_voice_model", "")
+            )
         return self._wake_detector
+
+    def get_voice_matcher(self) -> Any:
+        """Load the voice profile once, or return None if none is configured."""
+        if self._voice_matcher is None:
+            profile = getattr(self._speech_config(), "voice_profile", "")
+            if not isinstance(profile, str) or not profile:
+                return None
+            from openjarvis.speech.voice_match import VoiceMatcher
+
+            self._voice_matcher = VoiceMatcher(profile)
+        return self._voice_matcher
 
     def get_wake_threshold(self) -> float:
         return float(self._speech_config().wake_threshold)
@@ -351,7 +366,8 @@ def read_voice_input(console: Any, session: VoiceSession) -> Optional[str] | obj
     except (EOFError, KeyboardInterrupt):
         return VOICE_EXIT
     typed = typed.strip()
-    return typed if typed else record_voice(console, session)
+    # Pressing Enter already shows who is asking, so any voice is accepted.
+    return typed if typed else record_voice(console, session, any_voice=True)
 
 
 def read_wake_input(console: Any, session: VoiceSession) -> Optional[str] | object:
@@ -360,6 +376,7 @@ def read_wake_input(console: Any, session: VoiceSession) -> Optional[str] | obje
 
     try:
         detector = session.get_wake_detector()
+        session.get_voice_matcher()  # report a missing file now, not mid-request
     except Exception as exc:
         voice_debug.emit("wake", "error", error=str(exc))
         console.print(f"[red]Wake word unavailable: {_terminal_safe_text(exc)}[/red]")
@@ -401,12 +418,15 @@ def record_voice(
     *,
     follow_up: bool = False,
     hotwords: str | None = None,
+    any_voice: bool = False,
 ) -> Optional[str] | object:
     """Record from mic, transcribe, and return text or a loop sentinel.
 
     ``follow_up`` listens right after a reply: it gives up after
     ``speech.follow_up_seconds`` of silence, and a goodbye returns None.
     ``hotwords`` replaces the configured hint words for this recording.
+    Unless ``any_voice``, speech that does not match ``speech.voice_profile`` is
+    dropped untranscribed; a follow-up then keeps listening for its time left.
     """
     from openjarvis.speech.voice_io import record_until_silence
 
@@ -432,8 +452,19 @@ def record_voice(
     else:
         console.print("[dim cyan]Listening… (speak now, stops on silence)[/dim cyan]")
     active_session.beep("follow_up" if follow_up else "wake")
+    listening_since = time.monotonic()
     try:
         audio_bytes = record_until_silence(**record_kwargs)
+        while (
+            audio_bytes
+            and not any_voice
+            and not _is_my_voice(audio_bytes, console, active_session)
+        ):
+            audio_bytes = b""
+            if follow_up:
+                left = wait - (time.monotonic() - listening_since)
+                if left >= 1:
+                    audio_bytes = record_until_silence(startup_silence_seconds=left)
     except KeyboardInterrupt:
         return VOICE_EXIT
     except Exception as exc:
@@ -491,6 +522,20 @@ def record_voice(
         return None
 
 
+def _is_my_voice(audio: bytes, console: Any, session: VoiceSession) -> bool:
+    """Whether to answer ``audio``: always, unless a voice profile is configured."""
+    matcher = session.get_voice_matcher()
+    if matcher is None:
+        return True
+    score = matcher.score(audio)
+    threshold = float(session._speech_config().voice_match_threshold)
+    mine = score is not None and score >= threshold
+    voice_debug.emit("record", "voice", score=score, threshold=threshold, mine=mine)
+    shown = "too short to tell" if score is None else f"{score:.2f}"
+    console.print(f"[dim]{'Your voice' if mine else 'Ignored'} ({shown})[/dim]")
+    return mine
+
+
 def _plain_words(text: str) -> str:
     return re.sub(r"[^\w\s]", "", text.lower())
 
@@ -509,7 +554,10 @@ def confirm_by_voice(
         voice_debug.emit("tool", "confirm", text=prompt, approved=False)
         return Declined("")
     # The usual hint words can turn a short "yeah" into something else.
-    answer = record_voice(console, session, follow_up=True, hotwords=_YES_NO_HINT)
+    # A lone "yes" is too short to recognize a voice by.
+    answer = record_voice(
+        console, session, follow_up=True, hotwords=_YES_NO_HINT, any_voice=True
+    )
     words = _plain_words(answer) if isinstance(answer, str) else ""
     approved = " ".join(w for w in words.split() if w != "jarvis") in _YES
     voice_debug.emit("tool", "confirm", text=prompt, approved=approved)

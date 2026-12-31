@@ -197,3 +197,21 @@ def test_voice_detector_is_retried_until_its_file_has_arrived(monkeypatch):
 
     assert results == [None, "detector", "detector"]
     assert len(loads) == 2  # loaded once it works, then reused
+
+
+def test_voice_model_is_attached_to_the_wake_model(monkeypatch, tmp_path):
+    model_module = pytest.importorskip("openwakeword.model")
+    import openwakeword.utils
+
+    seen = {}
+    monkeypatch.setattr(model_module, "Model", lambda **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(openwakeword.utils, "download_models", lambda **_: None)
+    voice = tmp_path / "voice.pkl"
+    voice.write_bytes(b"")
+
+    voice_io.load_wake_detector("hey_jarvis", voice_model=str(voice))
+    assert seen["custom_verifier_models"] == {"hey_jarvis": str(voice)}
+
+    # Falling back to the stock model in silence would hide the mistake.
+    with pytest.raises(RuntimeError, match="not found"):
+        voice_io.load_wake_detector("hey_jarvis", voice_model=str(tmp_path / "no.pkl"))

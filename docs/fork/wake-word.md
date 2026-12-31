@@ -50,6 +50,39 @@ the background at startup. We made it always run in wake mode and also load the 
 word model is separate: it loads just before the first wait. Both use openWakeWord, which breaks when two
 threads import it at once, so `_openwakeword_lock` in `voice_io.py` makes them take turns.
 
+## Recording your voice
+
+`scripts/wake_recorder.py` opens a local page with Record and Stop buttons, for clips that tune the wake word to one voice:
+"hey Jarvis" in several ways, the same person saying other things, and other people talking (it asks if everyone agrees).
+Each clip can be played or deleted, and shows its length, the current model's score and likely problems. Clips stay in
+`~/.openjarvis/wake-recordings/`. The background Jarvis is paused until you click Finish. 
+```bash
+.venv/bin/python scripts/wake_recorder.py
+```
+
+Then train, and set `wake_voice_model` to the file it saves:
+
+```bash
+.venv/bin/python scripts/train_wake_voice.py
+```
+
+This makes a small second model with openWakeWord's "custom verifier". The stock model only has to find a sound slightly
+likely (0.1); the second model then gives the score that is compared with `wake_threshold`. Kokoro voices saying similar
+words stand in for other people, plus any family clips. The script prints results on clips kept out of training. First run
+(37 clips, one voice): heard 32 instead of 23, woken by other speech 2 times instead of 6 in 5 minutes. It has not been
+measured on real family talk or Arabic. The file is a pickle: only load one you made yourself.
+
+**Answering one voice only.** The script also saves a voice profile. With `voice_profile` set, `_is_my_voice()` compares each
+request and follow-up with it before Whisper runs, and drops other voices, so nothing of theirs is transcribed or sent. A
+follow-up keeps listening for what is left of its time. The log shows each score. Yes/no answers accept any voice, because a lone
+"yes" is too short to judge. It is not security: a recording of the right voice passes. In tests with 14 synthetic voices none
+passed; about 4% of the user's own 1-second clips were refused, and none of 1.5 seconds or more. Real other people are untested.
+Needs `~/.openjarvis/models/speaker/campplus.onnx` (29 MB): `wespeaker_en_voxceleb_CAM++.onnx` from the
+[sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models). Its training data
+(VoxCeleb) needs a license check before commercial use. Code: [`voice_match.py`](../../src/openjarvis/speech/voice_match.py).
+
+The page only listens on this computer, and other websites cannot use it to reach the microphone or the clips.
+
 ## Where
 
 | Code | File |
