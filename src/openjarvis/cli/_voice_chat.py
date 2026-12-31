@@ -32,7 +32,6 @@ _GOODBYES = frozenset(
         "no thank you",
         "no thanks",
         "nothing",
-        "stop",
         "thank you",
         "thanks",
         "thats all",
@@ -43,7 +42,8 @@ _GOODBYES = frozenset(
     }
 )
 
-# Said while a reply plays, these silence it. On their own, they are not a request.
+# Said while a reply plays, these silence it. They never end the conversation: said
+# on their own at another time, Jarvis just keeps listening.
 _STOP_PHRASES = ("stop", "stop talking", "shut up", "be quiet", "thats enough")
 # These end the conversation at any time: during a reply, after it, or right after
 # the wake word. On their own only, except during a reply.
@@ -525,12 +525,14 @@ def record_voice(
             while len(words) > 1 and words[0] in _POLITE_STARTS:
                 words = words[1:]
             said = " ".join(words)
-            if (
-                said in _STOP_PHRASES
-                or said in _END_PHRASES
-                or (follow_up and said in _GOODBYES)
-            ):
+            if said in _END_PHRASES or (follow_up and said in _GOODBYES):
                 return None
+            if said in _STOP_PHRASES:
+                # Often meant for a reply that ended just before. To a yes/no
+                # question (any_voice) it is an answer: no.
+                if any_voice or not active_session.follow_up_seconds():
+                    return None
+                return record_voice(console, active_session, follow_up=True)
             return text
         console.print("[dim]Nothing heard — try again.[/dim]")
         return None

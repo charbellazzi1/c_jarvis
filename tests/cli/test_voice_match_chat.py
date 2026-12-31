@@ -58,3 +58,18 @@ def test_confirmation_accepts_a_short_yes(session):
 def test_no_profile_answers_everyone(session):
     session._voice_matcher = None
     assert _record(session, [b"other"]) == ("and tomorrow?", 1)
+
+
+@pytest.mark.parametrize("follow_up", [True, False])
+def test_shut_up_after_a_reply_keeps_listening(session, follow_up):
+    session._stt_backend.transcribe.side_effect = [
+        MagicMock(text="Shut up."),
+        MagicMock(text="What time is it?"),
+    ]
+    heard = _record(session, [b"me", b"me"], follow_up=follow_up)
+    assert heard == ("What time is it?", 2)
+
+
+def test_stop_answers_a_question_with_no(session):
+    session._stt_backend.transcribe.return_value.text = "Stop."
+    assert _record(session, [b"me"], follow_up=True, any_voice=True) == (None, 1)

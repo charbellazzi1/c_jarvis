@@ -369,6 +369,9 @@ class OllamaEngineConfig:
     """Per-engine config for Ollama."""
 
     host: str = ""
+    # Let models such as Qwen think before answering: slower, more accurate.
+    # Thinking counts toward intelligence.max_tokens, so raise that too.
+    think: bool = False
 
 
 @dataclass(slots=True)

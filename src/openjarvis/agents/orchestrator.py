@@ -27,6 +27,8 @@ from openjarvis.tools._stubs import BaseTool
 
 logger = logging.getLogger(__name__)
 
+_MAX_EMPTY_ANSWERS = 2  # ask again this many times when the model says nothing
+
 
 def _protocol_marker_view(text: str) -> str:
     """Mask fenced THOUGHT/INPUT examples without changing character offsets."""
@@ -432,6 +434,7 @@ class OrchestratorAgent(ToolUsingAgent):
 
         all_tool_results: list[ToolResult] = []
         turns = 0
+        empty_answers = 0
         total_prompt_tokens = 0
         total_completion_tokens = 0
 
@@ -460,6 +463,10 @@ class OrchestratorAgent(ToolUsingAgent):
             if not raw_tool_calls:
                 content = self._check_continuation(result, messages)
                 content = self._strip_think_tags(content)
+                if not content.strip() and empty_answers < _MAX_EMPTY_ANSWERS:
+                    # Small thinking models sometimes stop without answering.
+                    empty_answers += 1
+                    continue
                 self._emit_turn_end(turns=turns, content_length=len(content))
                 return AgentResult(
                     content=content,

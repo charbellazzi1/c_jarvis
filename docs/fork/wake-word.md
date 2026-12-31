@@ -12,7 +12,7 @@ keyboard.
 - Goes back to waiting after silence, or a goodbye such as "thanks" or "that's it for now".
 - Saying the wake word during a reply cuts it off and starts listening ("barge-in").
 - Saying "stop", "stop talking", "shut up", "be quiet" or "that's enough" during a reply silences it, with or
-  without "Jarvis". It then listens as after any reply, so you can correct it. "Stop" again ends the conversation.
+  without "Jarvis". It then listens as after any reply, so you can correct it. It never ends the conversation; "end conversation" or "go to sleep" does.
 - Beeps: rising = awake, speak now; falling = heard you, working on it; soft single = anything else?
 
 ## How it works
@@ -35,7 +35,7 @@ only while it is listening for a follow-up. Punctuation, "Jarvis" and a leading 
 also tends to hear "you" and "thank you" in plain noise, and the list catches those too.
 
 **Ending phrases.** `_END_PHRASES` ("end conversation", "stop listening", "go to sleep", "goodbye Jarvis"...) end the conversation
-at any point, also during a reply. "No" or "nah" in front is ignored. "Stop" is different: it only silences the reply.
+at any point, also during a reply. "No" or "nah" in front is ignored. "Stop" and "shut up" are different: they only silence the reply.
 
 **Barge-in.** While a reply plays, `_watch_for_barge_in()` listens on a second thread and stops playback
 if it hears the wake word.
@@ -43,7 +43,8 @@ if it hears the wake word.
 **Stop phrases.** openWakeWord only knows "hey Jarvis", so `_watch_for_stop_phrase()` runs Whisper on the last 2
 seconds of microphone audio, over and over, while a reply plays. This costs CPU during replies only. The microphone also
 hears the reply, so a phrase that is in the reply's own text is ignored for that reply. It runs only with the local
-`faster-whisper`, so replies are never sent to a cloud service. During a yes/no question, "stop" means no.
+`faster-whisper`, so replies are never sent to a cloud service. During a yes/no question, "stop" means no. On its own after a reply, it does not end the
+conversation: `record_voice()` listens again, because it was often meant for the reply that just finished.
 
 **Beeps.** `play_beep()` returns at once and recording starts while it sounds, so a request said in one breath with the
 wake word is not delayed. The voice detector does not take the beeps for speech.

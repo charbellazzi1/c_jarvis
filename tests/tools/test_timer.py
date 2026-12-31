@@ -66,3 +66,21 @@ def test_unknown_action_is_rejected():
 def test_spoken_durations():
     assert _spoken(3725) == "1 hour 2 minutes 5 seconds"
     assert _spoken(60) == "1 minute"
+
+
+@pytest.mark.parametrize(
+    ("time_given", "spoken"),
+    [
+        ({"hours": 1, "minutes": 15}, "1 hour 15 minutes"),
+        ({"hours": 1.5}, "1 hour 30 minutes"),
+        ({"minutes": 2, "seconds": 30}, "2 minutes 30 seconds"),
+    ],
+)
+def test_hours_and_minutes_are_added_up(rung, time_given, spoken):
+    tool = TimerTool()
+    assert f"rings in {spoken}." in tool.execute(action="set", **time_given).content
+    tool.execute(action="cancel")
+
+
+def test_negative_parts_are_rejected(rung):
+    assert not TimerTool().execute(action="set", hours=1, minutes=-5).success

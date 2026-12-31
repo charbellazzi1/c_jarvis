@@ -121,7 +121,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         host: str | None = None,
         *,
         timeout: float = 1800.0,
+        think: bool = False,
     ) -> None:
+        self._think = think  # for calls that do not say
         # Priority: explicit host (from config.toml) > OLLAMA_HOST env var > default
         self._host = normalize_ollama_host(host or "") or ollama_host_from_env(
             self._DEFAULT_HOST
@@ -168,11 +170,11 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 kwargs=kwargs,
             ),
         }
-        # Disable extended thinking by default (Qwen3.5 etc.).
-        # When enabled, thinking tokens consume the entire budget and
+        # Extended thinking is off unless configured (Qwen3.5 etc.).
+        # With few max_tokens, thinking tokens consume the entire budget and
         # the visible content comes back empty.
         if "think" not in kwargs:
-            payload["think"] = False
+            payload["think"] = self._think
         elif kwargs["think"] is not None:
             payload["think"] = kwargs["think"]
         # Pass tools if provided
@@ -242,6 +244,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             )
             if k in data
         }
+        thoughts = data.get("message", {}).get("thinking")
+        if thoughts:
+            result["thoughts"] = thoughts
         # Extract tool calls if present
         raw_tool_calls = data.get("message", {}).get("tool_calls", [])
         if raw_tool_calls:
@@ -295,7 +300,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         # stream for 60+ seconds before any tokens reach the client, which
         # frontends interpret as a "Load failed" timeout.
         if "think" not in kwargs:
-            payload["think"] = False
+            payload["think"] = self._think
         elif kwargs["think"] is not None:
             payload["think"] = kwargs["think"]
         try:
@@ -390,7 +395,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             ),
         }
         if "think" not in kwargs:
-            payload["think"] = False
+            payload["think"] = self._think
         elif kwargs["think"] is not None:
             payload["think"] = kwargs["think"]
 

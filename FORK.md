@@ -60,7 +60,9 @@ Useful when merging a newer OpenJarvis. Every other file we added is new.
 | `src/openjarvis/speech/voice_io.py` | Voice detection, wake word listening |
 | `src/openjarvis/speech/__init__.py`, `_tts_discovery.py` | Register `kokoro_onnx`; warn when the chosen voice is unavailable |
 | `src/openjarvis/core/config.py` | New `[speech]` settings |
+| `src/openjarvis/engine/ollama.py`, `_discovery.py` | `think` setting; returns the thinking |
 | `src/openjarvis/engine/cloud.py` | Gemini retries; thinking summaries |
+| `src/openjarvis/agents/orchestrator.py` | Asks again when the model answers with nothing |
 | `src/openjarvis/tools/_stubs.py` | `confirmation_prompt()` and `Declined` |
 | `src/openjarvis/tools/__init__.py` | Load our tools |
 | `src/openjarvis/security/capabilities.py` | Permissions for our tools |

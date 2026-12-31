@@ -12,9 +12,12 @@ One tool, `timer`, with three actions:
 
 | Action | Arguments |
 |---|---|
-| `set` | `seconds` (1 to 86400, which is 24 hours), optional `label` |
+| `set` | `hours`, `minutes`, `seconds` (added up, 1 second to 24 hours), optional `label` |
 | `list` | none |
 | `cancel` | `timer_id`, only needed when several are set |
+
+The model passes hours and minutes as they were said. When it had to convert to seconds, Qwen turned "an hour and a quarter" into
+75 seconds.
 
 Each timer is a background `threading.Timer`. When it ends, `_ring()` shows a desktop notification
 (`notify-send`) and plays a chime. The chime uses its own audio stream, so it does not cut off a reply that

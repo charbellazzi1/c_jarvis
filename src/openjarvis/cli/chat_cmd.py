@@ -211,6 +211,10 @@ def chat(
 
     register_builtin_models()
 
+    # Hands-free, nobody would see that a cloud engine replaced a local one, and
+    # emails would go there. An explicit engine is never substituted.
+    if wake_mode:
+        engine_key = engine_key or config.engine.default or None
     resolved = get_engine(config, engine_key)
     if resolved is None:
         console.print("[red]No inference engine available.[/red]")
@@ -288,6 +292,7 @@ def chat(
     # Resolve agent (optional)
     agent = None
     voice_answers: list[bool | Declined] = []  # this turn's confirmations
+    refused: set[str] = set()  # this turn's questions answered with a plain no
     mcp_clients: list = []
     context = click.get_current_context()
     context.call_on_close(lambda: _close_mcp_clients(mcp_clients))
@@ -340,10 +345,15 @@ def chat(
                     def _confirm(prompt: str) -> bool | Declined:
                         with confirm_lock:
                             if voice_session is not None:
+                                if prompt in refused:
+                                    # Small models try again after a plain no.
+                                    return Declined("")
                                 answer = confirm_by_voice(
                                     prompt, console, voice_session
                                 )
                                 voice_answers.append(answer)
+                                if not answer and not getattr(answer, "reply", ""):
+                                    refused.add(prompt)
                                 return answer
                             return _confirm_typed(prompt)
 
@@ -666,11 +676,14 @@ def chat(
                     if msg.role != Role.SYSTEM:
                         agent_context.conversation.add(msg)
                 voice_answers.clear()
+                refused.clear()
                 response = agent.run(user_input, context=agent_context)
                 content = (
                     response.content if hasattr(response, "content") else str(response)
                 )
                 content = truthful_reply(content, voice_answers)
+                if voice_mode and not content.strip():
+                    content = "Sorry, I have no answer to that. Please ask me again."
             else:
                 result = engine.generate(
                     generation_history,

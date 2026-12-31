@@ -62,6 +62,7 @@ Settings we added to `[speech]` (defined in `SpeechConfig`,
 | Setting | Default | Meaning |
 |---|---|---|
 | `hotwords` | empty | Words you often say, so they are misheard less |
+| `[engine.ollama] think` | `false` | Let Qwen think before answering. Raise `[intelligence] max_tokens` too (we use 4096) |
 | `wake_model` | `hey_jarvis` | openWakeWord model name, or a path to an `.onnx` file |
 | `wake_threshold` | `0.5` | 0 to 1. Raise it if Jarvis wakes by accident |
 | `wake_voice_model` | empty | File from `scripts/train_wake_voice.py` that tunes the wake word to your voice |
