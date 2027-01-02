@@ -182,7 +182,9 @@ class WebSearchTool(BaseTool):
             name="web_search",
             description=(
                 "Search the web for current information."
-                " Returns relevant search results."
+                " Returns short previews of pages, which are often incomplete:"
+                " to read a whole page, call this again with its link as the"
+                " query. Do that before giving codes, prices, steps or lists."
             ),
             parameters={
                 "type": "object",
@@ -638,6 +640,14 @@ class WebSearchTool(BaseTool):
 
         ddgs = DDGS()
         raw_results = list(ddgs.text(query, max_results=max_results))
+        # Brave hides its links behind "/go/v1/...", which cannot be opened.
+        if not any(self._is_url(r.get("href", "")) for r in raw_results):
+            try:
+                raw_results = list(
+                    ddgs.text(query, max_results=max_results, backend="yahoo")
+                )
+            except Exception as exc:  # previews without links beat nothing
+                logger.warning("No results with usable links: %s", exc)
         results = []
         for r in raw_results:
             title = r.get("title", "Untitled")

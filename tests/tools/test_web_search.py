@@ -1808,3 +1808,16 @@ class TestYouComContentsExtraction:
 
         assert result.success is False
         assert "private IP blocked" in result.content
+
+
+def test_duckduckgo_replaces_results_whose_links_cannot_be_opened(monkeypatch):
+    client = MagicMock()
+    client.text.side_effect = [
+        [{"title": "A", "href": "/go/v1/abc", "body": "x"}],
+        [{"title": "A", "href": "https://example.com/a", "body": "x"}],
+    ]
+    module = MagicMock()
+    module.DDGS.return_value = client
+    monkeypatch.setitem(sys.modules, "ddgs", module)
+
+    assert "https://example.com/a" in WebSearchTool()._duckduckgo_search("q", 5)

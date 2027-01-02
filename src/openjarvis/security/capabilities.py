@@ -288,12 +288,15 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "knowledge_sql": [Capability.MEMORY_READ],
     "list_scheduled_tasks": [Capability.SCHEDULE_CREATE],
     "llm": [Capability.NETWORK_FETCH],
+    # Takes a screenshot; only the local model sees it.
+    "look_at_screen": [Capability.FILE_READ],
     "memory_index": [Capability.MEMORY_WRITE],
     "memory_manage": [Capability.MEMORY_READ, Capability.MEMORY_WRITE],
     "memory_retrieve": [Capability.MEMORY_READ],
     "memory_search": [Capability.MEMORY_READ],
     "memory_store": [Capability.MEMORY_WRITE],
     "news": [Capability.NETWORK_FETCH],
+    "open_app": [Capability.CODE_EXECUTE],
     "pause_scheduled_task": [Capability.SCHEDULE_CREATE],
     "pdf_extract": [Capability.FILE_READ],
     "queue_action": [Capability.MEMORY_WRITE],
@@ -312,6 +315,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "unread_email": [Capability.NETWORK_FETCH],
     "user_profile_manage": [Capability.FILE_READ, Capability.FILE_WRITE],
     "web_search": [Capability.NETWORK_FETCH],
+    # Saves in Documents/Jarvis and opens it in a text editor.
+    "write_document": [Capability.FILE_WRITE],
 }
 
 _SAFE_BUILTIN_PROVENANCE = {

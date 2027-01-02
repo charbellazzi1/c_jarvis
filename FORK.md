@@ -8,7 +8,7 @@ code is.
 The Python package, the `jarvis` command and the import paths are still named `openjarvis`.
 
 - **Forked from:** upstream commit `6b870bf2` (2026-12-21)
-- **Covers:** `main` as of 2026-12-28
+- **Covers:** `main` as of 2027-01-02
 - **See the full diff:** `git diff 6b870bf2..main`
 
 ## What we added
@@ -29,6 +29,7 @@ The Python package, the `jarvis` command and the import paths are still named `o
 | [Email](docs/fork/email.md) | Writes drafts, summarizes unread mail, finds one email | [`email_draft.py`](src/openjarvis/tools/email_draft.py), [`unread_email.py`](src/openjarvis/tools/unread_email.py) |
 | [Calendar](docs/fork/calendar.md) | Reads events, works out free time, adds, moves and removes events after a "yes" | [`calendar.py`](src/openjarvis/tools/calendar.py) |
 | [Weather, news and briefing](docs/fork/weather-and-news.md) | Weather and headlines without API keys; a morning briefing | [`forecast.py`](src/openjarvis/tools/forecast.py), [`news.py`](src/openjarvis/tools/news.py) |
+| [Documents, apps and screen](docs/fork/desktop.md) | Writes long answers in Mousepad, opens apps, answers questions about your screen | [`desktop.py`](src/openjarvis/tools/desktop.py) |
 | [Gemini errors](docs/fork/gemini-errors.md) | Retries when Google is busy; says failures aloud | [`cloud.py`](src/openjarvis/engine/cloud.py) |
 
 ## How a voice request travels
@@ -65,6 +66,7 @@ Useful when merging a newer OpenJarvis. Every other file we added is new.
 | `src/openjarvis/agents/orchestrator.py` | Asks again when the model answers with nothing |
 | `src/openjarvis/tools/_stubs.py` | `confirmation_prompt()` and `Declined` |
 | `src/openjarvis/tools/__init__.py` | Load our tools |
+| `src/openjarvis/tools/web_search.py` | Tells the model it can open pages; replaces links that cannot be opened |
 | `src/openjarvis/security/capabilities.py` | Permissions for our tools |
 | `tests/cli/test_chat_cmd.py`, `tests/speech/test_voice_io.py`, `tests/speech/test_voice_streaming.py` | Tests for the above |
 

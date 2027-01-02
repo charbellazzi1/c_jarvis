@@ -22,6 +22,7 @@ _BUILTIN_TOOL_MODULES = (
     "calendar",
     "forecast",
     "news",
+    "desktop",
     "retrieval",
     "llm_tool",
     "file_read",
